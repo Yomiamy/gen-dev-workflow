@@ -1,13 +1,20 @@
 # gen-dev-workflow 全階段分析報告
 
 > **📝 更新紀錄 (Changelog)**：
-> * **2026-10-28**：全面同步專案實況至最新狀態（Issue #177–#222）。(1) **STAGE 0b 導入 `plan-verifier`**：獨立 Opus 對抗初審計畫，輸出二值契約 `READY` / `REVISE`（初審不計次，最多 2 次修訂，否則停下交由人類裁決）；(2) **STAGE 2 導入「派發煞車 (Dispatch Brake)」與 Verifier 階層式契約**：單檔 ≤ 20 行且無公共 API 變更之微任務強制原地修改不派發 subagent；Verifier 採 `PASS / FAIL: CODE / FAIL: INFRA` 三態契約，`FAIL: INFRA` 同 tier 自動重試 1 次，仍未定則暫停求助，且 verifier 唯讀不改碼；(3) **Model 與 Effort 宣告式契約綁定**：修正歷史誤診，確認 Claude Code 官方支援 agent frontmatter `effort:` 宣告並能覆蓋 session 預設，恢復所有 agent frontmatter 綁定；主流程啟動時自動寫入 `alwaysThinkingEnabled: true` 防護 400 錯誤並於結束時清理；(4) **STAGE 6 串接 `/retro` 環境回顧**：導入 Mechanical vs Judgement 二分法回顧建議；(5) **Hook 強制層全面 Plugin 化與 Fail-Closed 宣告**：守衛改由 Plugin 框架之 `hooks/hooks.json` 自動掛載（免手動設定 `settings.local.json`），且 PreToolUse 守衛宣告 `"onFailure": "block"` 杜絕崩潰穿透；(6) **修復 Bug 1.6**：`wf-state.sh promote` 自動推進 stage 至 1 並校驗來源狀態；(7) **視覺化總覽更新**：全面升級連結至 `docs/diagrams/2026-10-28` 系列架構與編排泳道圖。
+> * **2026-12-13**：同步 PR #270（Issue #269）——Token Budget Gate 改為以視窗占比為單一事實來源的三段主動巡航機制（**正常區** `< 40%`／**巡航降載區** `40% ≤ context ≤ 60%`／**超限區** `> 60%`，僅 `token-budget-gate.md` 附註 200k 換算 `< 80k` / `80k–120k` / `> 120k`，清除其餘 5 份 workflow 文件硬編碼數字並統一以區間語彙引用）；巡航降載區納入試算 STAGE 3 審查 lens 收斂（僅開 `correctness` + `過度工程`，主審兜底並允許記錄巡航收斂理由）、Quick 與 STAGE 2 派發煞車微任務例外、首次進入單次提示、MCP 不可用不卡死；超限區與續接補齊 `chore(wip): [<wf-id>][STAGE <N>]` 尾端連續 WIP 區段檢視、部分 `FAIL: CODE` 並行批次 WIP 交接與無前綴舊版 WIP 人工確認（`awaiting_confirmation` 照常守棘輪，未走 `advance` 時手動 `set interrupted_by=null`）。更新「Token Budget Gate」一節與缺點表「Context 估算」列。檔名日期前綴更新至 `2026-12-13`。
+> * **2026-12-12**：同步 PR #272（Issue #271）——STAGE 3 退回增加計畫更新閘門：進入 STAGE 3 時快照計畫檔 SHA-256 至 `plan_sha256`，`3→2` 退回須先修訂計畫（雜湊須變更），`--confirmed` 不可繞過，未綁定計畫者豁免；STAGE 0b 綁定 `set plan=<路徑>`，進入使用者確認前若 planner 改寫至新檔須重新綁定。更新「STAGE 0b」與「STAGE 3：審查」章節。
+> * **2026-12-06**：同步 PR #258（Issue #257）——「Hook 強制層」新增 `wf-dev-log.sh`（`PostToolUse` / `PostToolUseFailure` / `Bash`，fail-open，僅側錄帶 `agent_id` 且位於 linked worktree 的 subagent 指令至 `<worktree>/.claude/workflow-state/dev-log.jsonl`）；「STAGE 2」補上 verifier 派發附帶 `DEV_LOG`、`SINCE` 與 implementer 完整回報（區分 `（自行執行）`／`（委派端回報）`），先以 canary 驗證側錄運作再逐條對照（不符判 `FAIL: CODE`、側錄失效判 `FAIL: INFRA`；`workflow-parallel.md` 隔離 worktree 路徑未接線）。
+> * **2026-11-25**：同步 PR #260（Issue #259）——「Hook 強制層」新增兩個主對話護欄：`wf-guard-worktree-freeze.py`（`PreToolUse` / `Edit|Write`，fail-closed，`onFailure: block`）與 `guard-dangerous-bash.py`（`PreToolUse` / `Bash`，fail-open，`onFailure: continue`）。STAGE 3 多 angle 審查補上 lens 缺席時的 `MISSING COVERAGE` 處理。
+> * **2026-11-23**：同步 PR #256（Issue #255）——STAGE 3 改為三值裁決 `PASS`／`CONCERNS`／`FAIL`（reviewer 報告首行 `REVIEW: <V>`，寫入 state 的 `review_verdict`，`CONCERNS` 須附 `review_concerns`），`3→2` 退回須附 `--reason` 並記入 `rework_history`，第 3 次起退回不論 `pause_level` 都停下問人。更新「STAGE 3：審查」一節與優點表「退回機制」列。
+> * **2026-11-09**：同步 PR #246——(1) `wf-state.sh` 轉移表新增 `done→5`、`done→6`，讓 STAGE 4 收尾標為 `done` 的 `sequence` 流程可重入 STAGE 5／6；(2) 全模式（sequence／jump／quick／batch）統一由 `brancher` 建立 Issue、`publisher` 建立 PR，建立當下自動指派 `--assignee @me`（並補跑 `edit --add-assignee @me`）與設定 GitHub Project Status 為 `In Progress`（先以 `gh auth status --active --hostname github.com --json hosts` 檢查 `project` scope，缺 scope、檢查失敗或未加入 Project 皆不阻擋流程、不另開暫停詢問）；(3) `publisher` 建立 PR 前一律先執行 `git push -u origin <branch>`（不單靠 `git ls-remote` 判斷），`git push` 權責明確歸屬當下負責該 stage 的 agent（STAGE 4 為 `publisher`、STAGE 5 為 `responder`）。
+> * **2026-11-03**：同步 PR #240——`gen-grill` 新增預設同意問法（Yes-default framing）與多題 `---` 水平線分隔規範。
+> * **2026-10-28**：全面同步專案實況至最新狀態（Issue #177–#222）。(1) **STAGE 0b 導入 `plan-verifier`**：獨立 Opus 對抗初審計畫，輸出二值契約 `READY` / `REVISE`（初審不計次，最多 2 次修訂，否則停下交由人類裁決）；(2) **STAGE 2 導入「派發煞車 (Dispatch Brake)」與 Verifier 階層式契約**：單檔 ≤ 20 行且無公共 API 變更之微任務強制原地修改不派發 subagent；Verifier 採 `PASS / FAIL: CODE / FAIL: INFRA` 三態契約，`FAIL: INFRA` 同 tier 自動重試 1 次，仍未定則暫停求助，且 verifier 唯讀不改碼；(3) **Model 與 Effort 宣告式契約綁定**：確認 Claude Code 官方支援 agent frontmatter `effort:` 宣告並能覆蓋 session 預設，恢復所有 agent frontmatter 綁定；主流程啟動時自動寫入 `alwaysThinkingEnabled: true` 防護 400 錯誤並於結束時清理；(4) **STAGE 6 串接 `/retro` 環境回顧**：導入 Mechanical vs Judgement 二分法回顧建議；(5) **Hook 強制層全面 Plugin 化與 Fail-Closed 宣告**：守衛由 Plugin 框架之 `hooks/hooks.json` 自動掛載（免手動設定 `settings.local.json`），且 PreToolUse 阻斷守衛宣告 `"onFailure": "block"` 杜絕崩潰穿透；(6) **修復 Bug 1.6**：`wf-state.sh promote` 自動推進 stage 至 1 並校驗來源狀態；(7) **視覺化總覽更新**：連結至 `docs/diagrams/2026-10-28` 系列架構與編排泳道圖。
 > * **2026-09-19**：同步 PR #167（Issue #166）——新增 STAGE 0·grill 需求盤問關卡與 `gen-grill` skill。(1) 「各階段詳細分析」新增 STAGE 0·grill 一節；(2) 缺點表「錯誤傳播」列標註部分緩解；(3) 總覽的 stage 敘述補上本關卡。注意此關卡**不動狀態機、不是暫停點、不產生文件**，故 state machine 轉移表與 7 個暫停點的既有敘述維持不變。
-> * **2026-09-04**：補上三處文件從未涵蓋的既有機制，並更新兩項因此失效的判斷。(1) 新增「Hook 強制層」章節——四個已註冊 hook（`wf-guard-stage-check`、`wf-guard-delegate-cwd` pre/post、`cbm-reindex-on-pr`）此前在本文件 0 次提及，其中兩個直接強制本 workflow 自身的規則；(2) 新增 batch 批次模式（此前僅 quick 模式有專節）；(3) 新增「Claude Workflow 編排」可選加速層。連帶修正：「委派後端依賴」缺點中「工作目錄靠 prompt 約束，屬文件層自律而非程式強制」一句已被 `wf-guard-delegate-cwd` 推翻，改為「pre 端已程式強制」；「最危險的假設」補上 hook 層作為第二道非自律防線。新增流程總覽圖連結。
-> * **2026-08-12**：PR review 回應階段的一致性修正（PR #126）。四處敘述本身自相矛盾，非新增功能：(1) STAGE 2 驗收責任人在 `implementer.md`、SKILL.md、本文件三處定義不一，統一為「委派 verifier 做兩階段驗收、implementer 只複核」；(2) STAGE 6 清理執行模型在本文件表格、mermaid 圖 E6/F6、SKILL.md 摘要表之間矛盾，統一為「主對話執行、不委派」；(3) `publisher.md` 唯讀派發同時宣稱「不得跨出目錄」又說明會讀全域 CLAUDE.md，改為誠實描述限制；(4) `brancher.md` 重試對帳規則原寫「找到既有資源就復用」，與 `gen-dev-worktree`「已存在則停止回報」衝突，收緊為「僅復用能證明屬於本次嘗試的資源」。
-> * **2026-08-10**：**委派後端由 `agy -p` headless 改為 `gemini-mcp-tool`（MCP）**。底層後端不變（仍是 antigravity-cli），換掉的是傳輸層——`agy -p` 不吃 stdin、權限卡死，委派實際一律落到 fallback；MCP 路徑實測可寫檔、可跑 shell、可 `git commit`。同步更新各 stage 委派欄、Model 策略、缺點表「agy 依賴」項，新增 MCP 路徑的三條委派紀律與已知限制。
-> * **2026-08-06**：同步 SKILL.md 變更——STAGE 6 新增「文件同步」前置步驟（gen-sync-docs-by-branchs → gen-commit），確保 worktree 清理前 docs 已反映分支最終狀態。更新 STAGE 6 表格、委派規則、優缺點分析。
-> * **2026-07-30**：同步審查 SKILL.md（含 `acf4f70` 新增的 STAGE 1 規劃文件搬移步驟）。STAGE 1 新增「帶入規劃文件」步驟、補記 Bug 1.6、更新總覽與優缺點分析。
+> * **2026-09-04**：補上三處文件從未涵蓋的既有機制，並更新兩項因此失效的判斷。(1) 新增「Hook 強制層」章節；(2) 新增 batch 批次模式（此前僅 quick 模式有專節）；(3) 新增「Claude Workflow 編排」可選加速層。
+> * **2026-08-12**：PR review 回應階段的一致性修正（PR #126）。四處敘述本身自相矛盾，非新增功能：(1) STAGE 2 驗收責任人統一為「委派 verifier 做兩階段驗收、implementer 只複核」；(2) STAGE 6 清理執行模型統一為「主對話執行、不委派」；(3) `publisher.md` 唯讀派發誠實描述限制；(4) `brancher.md` 重試對帳規則收緊為「僅復用能證明屬於本次嘗試的資源」。
+> * **2026-08-10**：**委派後端由 `agy -p` headless 改為 `gemini-mcp-tool`（MCP）**。底層後端不變（仍是 antigravity-cli），換掉的是傳輸層——`agy -p` 不吃 stdin、權限卡死，委派實際一律落到 fallback；MCP 路徑實測可寫檔、可跑 shell、可 `git commit`。
+> * **2026-08-06**：同步 SKILL.md 變更——STAGE 6 新增「文件同步」前置步驟（gen-sync-docs-by-branchs → gen-commit）。
+> * **2026-07-30**：同步審查 SKILL.md（含 `acf4f70` 新增的 STAGE 1 規劃文件搬移步驟）。
 > * **2026-07-21**：建立初版（從 `docs/features/` 移至 `docs/architecture/`）。
 
 ## 總覽
@@ -16,7 +23,7 @@
 
 `gen-dev-workflow` 是一個**全自動開發流程編排器**，從使用者說「幫我做 X 功能」到 PR 建立，共 6 個 stage（0a → 0b → 1 → 2 → 3 → 4，前方另有不進狀態機的 STAGE 0·grill 需求盤問關卡），外加兩個獨立入口的 STAGE 5（回覆 PR review）與 STAGE 6（PR 合併後清理 worktree），以及小修正用的 **quick 模式**（單暫停點快速通道，不建 worktree）。核心機制是 **Claude 做總指揮 + `gemini-mcp-tool`（MCP）做委派執行**。自 STAGE 1 起，整條流程搬進一個獨立 worktree 執行——worktree 才是真正的隔離邊界。
 
-> **📌 委派後端的傳輸層變更（2026-08-10）**：後端一直是 antigravity-cli，但**傳輸層由 `agy -p` headless 改為 MCP 工具 `mcp__gemini-cli__ask-gemini`**。原因：`agy -p` 不吃 stdin、權限會卡死（見 [`brainstorm §2.3`](../brainstorm/2026-10-25-workflow-brainstorm.md)），委派實際一律落到 fallback，「委派」名存實亡。MCP 路徑經實測可寫檔、可改既有檔、可跑 shell 與 `git commit`，是同一後端唯一能真正委派的通道。
+> **📌 委派後端的傳輸層變更（2026-08-10）**：後端一直是 antigravity-cli，但**傳輸層由 `agy -p` headless 改為 MCP 工具 `mcp__gemini-cli__ask-gemini`**。原因：`agy -p` 不吃 stdin、權限會卡死（見 [`brainstorm §2.3`](../brainstorm/2026-11-09-workflow-brainstorm.md)），委派實際一律落到 fallback，「委派」名存實亡。MCP 路徑經實測可寫檔、可改既有檔、可跑 shell 與 `git commit`，是同一後端唯一能真正委派的通道。
 >
 > **MCP 路徑的三條紀律**（因 MCP 無法指定 cwd 而必要）：
 > 1. **工作目錄寫死在 prompt**——不寫絕對路徑，子進程可能在主 repo 而非 worktree 動手。
@@ -42,7 +49,7 @@ Model 別名與 Effort 參數**綁在各 agent 檔 frontmatter**（`agents/*.md`
 | **產出** | **不落檔**——唯一產出是印在對話裡的結構化 brief，交給 planner |
 | **暫停點** | **不是暫停點**（盤問本身即對話往返，無 `stage-done` 棘輪） |
 
-**收斂判準五項：** 問題定義／觸發場景／成功標準／範圍邊界／**既有覆蓋實查**。~~任一項缺 → 針對該項提問（一次一個，優先選擇題）→ 答完重新判定。~~ **2026-10-15 改版**：問法改對齊上游 `grilling`——五項改為決策樹的根節點，逐輪問完整個 frontier（每題附 ➡️ 推薦答案）、事實由 agent 自查不問使用者、frontier 清空後須使用者確認理解一致才交 brief。Q5 必跑、短路條件、quick 模式只跑 Q5 不變。
+**收斂判準五項：** 問題定義／觸發場景／成功標準／範圍邊界／**既有覆蓋實查**。**2026-10-15 改版**：問法對齊上游 `grilling`——五項改為決策樹的根節點，逐輪問完整個 frontier（每題附 ➡️ 推薦答案）、事實由 agent 自查不問使用者、frontier 清空後須使用者確認理解一致才交 brief。**2026-11-03 補強（PR #240）**：每個問題強制採**預設同意問法（Yes-default framing）**（答「是」即採納 `➡️` 推薦選項，禁止反向問法），多題之間以 `---` 水平線分隔。Q5 必跑、短路條件、quick 模式只跑 Q5 不變。
 
 **短路條件**（已有文件背書／已 triage 的 issue／機械性改動／quick 模式）只跳過前四項，**既有覆蓋實查一律要跑**——本 repo 的 misalignment 主因是文件與實況漂移，而漂移恰好都發生在「看起來已有文件背書」的項目上。
 
@@ -86,12 +93,13 @@ Model 別名與 Effort 參數**綁在各 agent 檔 frontmatter**（`agents/*.md`
 1. 讀取 STAGE 0a 確認後的功能規格
 2. 分析 codebase 結構
 3. 拆分任務、標註複雜度等級（供 STAGE 2 model 選擇用；若為微任務則標記 `[原地修改]`）
-4. 撰寫實作計畫文件
+4. 撰寫實作計畫文件，並執行 `wf-state.sh set <檔> plan=<路徑>` 綁定計畫路徑
 5. 呼叫 plan-verifier agent（獨立 Opus）執行對抗式初審：
    - 以全新上下文檢驗資料結構是否最小化、邊界情況是否消滅、任務拆分粒度與破壞性風險
    - 初審輸出二值契約：`READY`（放行）或 `REVISE`（打回重改）
    - 初審不計入修正次數；若 `REVISE`，退回 planner 修正計畫後再次複審（最多 2 次修訂；第 2 次修訂後複審仍為 `REVISE` 時停止自動推進，交由人類決策）
-6. plan-verifier 判定 `READY` 後暫停等待使用者確認
+6. 進入使用者確認前（`READY` 或使用者決定照用）：若 planner 改寫至新檔，重跑 `wf-state.sh set <檔> plan=<最終路徑>`（STAGE 1 搬運與 STAGE 3 計畫雜湊快照皆依此）
+7. 暫停等待使用者確認
 
 ---
 
@@ -101,7 +109,7 @@ Model 別名與 Effort 參數**綁在各 agent 檔 frontmatter**（`agents/*.md`
 |------|------|
 | **Agent** | gen-gh-issue skill + brancher |
 | **Model** | 輕量（brancher frontmatter：`model: sonnet`；`effort: high`）——純 IO，且建立前有暫停點人肉把關 |
-| **委派** | ✦ MCP 執行 `gh issue create/view` + `git worktree add` + `flutter pub get`（`gh issue create` 須先過暫停點） |
+| **委派** | ✦ MCP 執行 `gh issue create --assignee @me` / `view` + `git worktree add` + `flutter pub get`（`gh issue create` 須先過暫停點；建立後由 `brancher` 親自補跑 `--add-assignee @me` 並將 GitHub Project Status 設為 `In Progress`，失敗不阻擋） |
 | **並行** | 無 |
 | **產出** | GitHub Issue + Git 分支 + **獨立 worktree** |
 | **暫停點** | ⏸ 展示 Issue 標題/內容 + 分支/worktree 名稱 → 等使用者確認或修改 |
@@ -110,7 +118,7 @@ Model 別名與 Effort 參數**綁在各 agent 檔 frontmatter**（`agents/*.md`
 1. 取得 Issue 內容（正常路徑用 gen-gh-issue 產五區段 body；issue-id 路徑用 `gh issue view <id>` 解析既有 issue）
 2. 依 `gen-dev-worktree` 規則決定 branch prefix + slug，草擬分支/worktree 名稱
 3. 暫停讓使用者確認/修改
-4. 確認後由 brancher 建立 **worktree + branch**（`git worktree add -b <branch> <worktree-path> origin/main`）
+4. 確認後由 brancher 建立 Issue（含指派 `@me` 與檢查 `project` scope 後設定 Project Status 為 `In Progress`，未設定成功僅註明原因、不暫停詢問）與 **worktree + branch**（`git worktree add -b <branch> <worktree-path> origin/main`）
 5. 執行 `wf-state.sh promote <pending-檔> --branch <branch> --dest <worktree>/.claude/workflow-state`：腳本自動校驗來源狀態、補上 `branch` 欄位並自動將 `stage` 推進為 `"1"`（徹底解決 Bug 1.6，無需任何 Workaround），刪除原 repo 的 pending 檔
 6. 主對話 `cd` 進新 worktree 繼續後續所有 stage
 
@@ -148,17 +156,17 @@ Model 別名與 Effort 參數**綁在各 agent 檔 frontmatter**（`agents/*.md`
 
 > **驗收與實作分離**：驗收固定委派 verifier agent（frontmatter：`model: opus`；`effort: xhigh`），不隨實作任務浮動。刻意讓驗收等級 ≥ 實作等級，避免產代碼的便宜 model 自審。命中派發煞車之微任務，則由主進程在原地執行相關測試（如 `flutter test`），**不派發獨立 verifier subagent**，消除微小改動卻付出獨立 Opus 來回的延遲。
 
-**階層式驗收契約 (PASS / FAIL: CODE / FAIL: INFRA)：**
+**階層式驗收契約 (PASS / FAIL: CODE / FAIL: INFRA) 與 Dev Log 對照：**
 
 Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流：
-- **`PASS`**：規格逐項滿足、無多餘抽象/相依、測試與靜態分析全綠。記錄任務完成並推進。
-- **`FAIL: CODE: <簡述>`**：規格偏離、過度工程、測試失敗或靜態分析新增警告。退回實作端修復後重驗。
-- **`FAIL: INFRA: <簡述>`**：客觀環境異常、逾時、外部依賴未就緒等非程式代碼缺陷。**同 tier 自動重試 1 次**；若重試後依然為 `FAIL: INFRA`，**立即暫停向人類開發者求助**，嚴禁盲目升級 tier 或打回實作端改代碼。
+- **`PASS`**：規格逐項滿足、無多餘抽象/相依、測試與靜態分析全綠，且 dev log 側錄對照吻合。記錄任務完成並推進。
+- **`FAIL: CODE: <簡述>`**：規格偏離、過度工程、測試失敗、靜態分析新增警告，或 implementer `（自行執行）` 宣稱與 dev log 側錄不符（查無紀錄、最後一次失敗或尾段不符）。退回實作端修復後重驗。
+- **`FAIL: INFRA: <簡述>`**：客觀環境異常、逾時、外部依賴未就緒，或派發附有 `DEV_LOG` 但側錄失效（檔案不存在、無法解析或查無本次 canary 紀錄）。**同 tier 自動重試 1 次**；若重試後依然為 `FAIL: INFRA`，**立即暫停向人類開發者求助**，嚴禁盲目升級 tier 或打回實作端改代碼。
 
 **執行工作：**
 1. 解析實作計畫任務總數 $N$，執行 `wf-state.sh set <檔> total_tasks=<N>` 啟動任務完整性檢驗閘門
 2. 逐任務先過「派發煞車」門檻，微任務原地修改與跑測；非微任務判斷並行/序列模式並透過 MCP 分派
-3. 委派 verifier agent 做兩階段驗收：spec compliance → code quality
+3. 委派 verifier agent 做兩階段驗收：spec compliance → code quality（派發附 implementer 完整回報、`DEV_LOG` 與 `SINCE`，先以 canary 確認 `wf-dev-log.sh` 側錄正常再逐條對照 `（自行執行）` 宣稱；`（委派端回報）` 項目以 verifier 親自重跑為準；`workflow-parallel.md` 的 `isolation: 'worktree'` 路徑未接線）
 4. 每個任務（或並行批次）完成後暫停展示結果
 5. 失敗時進入 retry 迴圈（同 tier 最多 2 次 → 升一級 tier 試 1 次；基礎設施錯誤不計入失敗次數）
 
@@ -177,19 +185,20 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 | **Model** | 最強推論（reviewer frontmatter 宣告式綁定：`model: opus`、`effort: xhigh`；覆蓋 session 預設，派發時無需參數）——根因判斷 |
 | **委派** | **不委派**（審查不可外包，主 reviewer 親審收斂） |
 | **並行** | 無（未 opt-in）／可選 Workflow 多 angle 對抗式審查（已 opt-in） |
-| **產出** | 審查報告（含 Guard Clause Record） |
-| **暫停點** | ⏸ 展示報告 → 通過則進 STAGE 4，不通過則退回 STAGE 2 |
+| **產出** | 審查報告（首行 `REVIEW: PASS\|CONCERNS\|FAIL`，含 Guard Clause Record 與必要時的「缺席視角」段） |
+| **暫停點** | ⏸ 展示報告（含歷次退回理由）→ `PASS`／`CONCERNS` 進 STAGE 4，`FAIL` 退回 STAGE 2 |
 
 **執行工作：**
 1. reviewer agent 親自審查所有變更（若已 opt-in 多 agent 編排，由 Workflow 平行派發 verifier 找 bug，reviewer 仍親自收斂判斷並產出報告）
-2. **審查 Lens 雙層特徵裁決（A3 / PR #201）**：
+2. **審查 Lens 雙層特徵裁決（A3 / PR #201）與巡航收斂（PR #270）**：
    - **核心基線（必審）**：`correctness`（邏輯正確性）與 Ponytail `過度工程/可簡化` Lens（專門挑出計畫外加料抽象、可刪的 scaffolding；僅「plan 外加料」或「刪即更小 diff 且測試全過」兩情境阻擋退回，與 security 衝突時 security 勝出）。
-   - **特徵驅動專門 Lens**：依改動特徵而非程式行數裁決——`security`（涉及網路、金鑰、敏感資料時）、`回歸風險`（涉及生命週期、核心緩衝區、公共 API 簽章時）、`測試覆蓋`（涉及新業務邏輯、演算法時）。
-   - **免除判定紀錄（Guard Clause Record）**：若未派發某專門 Lens，主 Reviewer 必須在審查報告中簡要標註前置免除理由並親自覆核兜底，不得假裝該維度不存在。
-3. 產出審查報告
-4. 不通過 → 退回 STAGE 2 修正 → 再回 STAGE 3（迴圈）
+   - **特徵驅動專門 Lens**：依改動特徵而非程式行數裁決——`security`（涉及網路、金鑰、敏感資料時）、`回歸風險`（涉及生命週期、核心緩衝區、公共 API 簽章時）、`測試覆蓋`（涉及新業務邏輯、演算法時）。進入 Token Budget Gate 巡航降載區（`40% ≤ context ≤ 60%`）時，收斂為僅派發 `correctness` + `過度工程`，其餘維度由主審兜底並於 Guard Clause Record 註明巡航收斂理由。
+   - **免除判定紀錄（Guard Clause Record）與缺席視角契約（PR #260）**：若未派發某專門 Lens，主 Reviewer 須標註免除理由並親自覆核兜底；若任一已派發 lens 逾時、空白、無法解析或自報 `MISSING COVERAGE: <lens>: <原因>`，主 Reviewer 須於報告頂部列「缺席視角」段，並由 publisher 帶進 PR 草稿，嚴禁將缺席誤判為零缺陷。
+3. 產出審查報告，主對話依首行裁決 `wf-state.sh set <檔> review_verdict=<V>`（`CONCERNS` 同次 set 帶 `review_concerns`）
+4. `FAIL` → 先依審查結論修訂 `state.plan` 指向的計畫檔（或換指已修訂新檔並 `set plan=<路徑>`），再 `advance 2 --reason "<摘要>"` 退回 STAGE 2 修正 → 再回 STAGE 3（迴圈，進 3 時清空裁決並重新快照計畫雜湊 `plan_sha256`；計畫未變更則退回被拒、`--confirmed` 不可繞過，未綁定計畫者豁免）
+5. 已退回 2 次後，第 3 次起任何 `pause_level` 都停下問人（展示歷次退回理由）：再修（帶 `--confirmed`）／改判 `CONCERNS` 留案發布／放棄
 
-**設計考量：** 審查用最強推論是為了避免「自己審自己」（實作走標準或更便宜等級，reviewer 刻意用不同源的最強推論交叉驗證）。以風險特徵驅動 Lens 派發取代行數一刀切，消滅同義反覆與 context 爆炸。
+**設計考量：** 審查用最強推論是為了避免「自己審自己」（實作走標準或更便宜等級，reviewer 刻意用不同源的最強推論交叉驗證）。以風險特徵驅動 Lens 派發取代行數一刀切，消滅同義反覆與 context 爆炸；三值裁決與計畫更新閘門確保「可過但留案」與「退回必修正計畫」皆為可稽核的一等公民。
 
 ---
 
@@ -199,16 +208,16 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 |------|------|
 | **Agent** | publisher |
 | **Model** | 輕量（publisher frontmatter：`model: sonnet`；`effort: high`）——重活已委派，發布前有暫停點人肉把關 |
-| **委派** | ✦ MCP 分析 Diff → 產 PR 草稿（唯讀）；Claude 校對；`gh pr create` 不委派 |
+| **委派** | ✦ MCP 分析 Diff → 產 PR 草稿（唯讀）；Claude 校對；`git push -u origin <branch>` 與 `gh pr create --assignee @me`（含補跑 `--add-assignee @me` 及設定 Project Status 為 `In Progress`）由 `publisher` 親自執行，不委派 MCP |
 | **並行** | 無 |
 | **產出** | GitHub PR |
 | **暫停點** | ⏸ 展示 PR 草稿 → 等使用者確認發布 |
 
 **執行工作：**
-1. 委派分析 branch diff，依 gen-pr skill 格式生成 PR 描述草稿（Summary + 修正問題 / 修正方式）
+1. 委派分析 branch diff，依 gen-pr skill 格式生成 PR 描述草稿（Summary + 修正問題 / 修正方式；若 STAGE 3 裁決為 `CONCERNS` 或含「缺席視角」段，一併呈現於 PR 草稿）
 2. Claude 校對草稿品質
 3. 暫停讓使用者確認
-4. 確認後由主進程發布 PR（不委派）
+4. 確認後由 `publisher` 先 `git push -u origin <branch>`（不單靠 `git ls-remote` 判斷），再發布 PR、指派 `@me` 並將 Project Status 切到 `In Progress`（失敗不阻擋）
 5. 🔴 環境清理：透過 Bash 與 `jq` 將 `.claude/settings.local.json` 中的 `"alwaysThinkingEnabled": true` 移除，避免殘留。worktree 與本地 branch 一律保留，不自動刪除
 
 ---
@@ -225,11 +234,11 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 
 **執行工作：**
 1. 🔴 第一步（不可跳過）：推進狀態至 STAGE 5
-   - 既有工作區已存在 state 檔：`wf-state.sh advance <state_file> 5 --confirmed`
+   - 既有工作區已存在 state 檔（含已完成 `done` 狀態）：`wf-state.sh advance <state_file> 5 --confirmed`（支援 `4→5`、`5→5`、`done→5`）
    - 新對話／獨立進入：`wf-state.sh init --mode jump --stage 5 --branch <branch> --set pr=<PR>`
    ↑ 未執行此步就派發 responder 屬流程違規，會被 `wf-guard-stage-check.sh` 攔截（`exit 2` + `onFailure: "block"`）
 2. 啟動環境防護：確保 `.claude/settings.local.json` 包含 `"alwaysThinkingEnabled": true`
-3. responder 逐條處理 PR review 意見
+3. responder 逐條處理 PR review 意見（並負責該 stage 的 `git push`）
 4. reviewer 重新審查修改（最強推論把關）
 5. publisher 更新 PR 描述與留言
 6. 🔴 環境清理：移除 `"alwaysThinkingEnabled": true`
@@ -250,7 +259,7 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 
 **執行工作：**
 1. 🔴 第一步（不可跳過）：推進狀態至 STAGE 6
-   - 既有工作區已存在 state 檔：`wf-state.sh advance <state_file> 6 --confirmed`
+   - 既有工作區已存在 state 檔（含已完成 `done` 狀態）：`wf-state.sh advance <state_file> 6 --confirmed`（支援 `4→6`、`5→6`、`done→6`）
    - 新對話／獨立進入：`wf-state.sh init --mode jump --stage 6 --branch <branch>`
 2. 呼叫 gen-sync-docs-by-branchs skill，以當前處理的分支為目標，將該分支的實際變更回寫到 docs 下的發想／結構說明文件（brainstorm、architecture 等）
 3. 同步完成後呼叫 gen-commit skill 將文件變更 commit 進 git（避免同步結果在清理 worktree 時遺失）
@@ -272,7 +281,7 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 |------|------|
 | **觸發** | `/gen-dev-workflow quick <描述或 #issue>`、「快速修正 <描述>」 |
 | **適用** | 預期 diff 小（約 ≤3 檔）、無架構變動、無新依賴、不需規劃文件 |
-| **流程** | 建 branch（不建 worktree）→ 主對話直接實作（不委派 implementer/MCP）→ reviewer 單 lens 快掃 → gen-pr 產草稿 → 發布 |
+| **流程** | 建 branch（不建 worktree）→ 主對話直接實作（不委派 implementer/MCP）→ reviewer 單 lens 快掃 → 派發 `publisher` 產 PR 草稿 → 確認後由 `publisher` 發布（含指派 `@me` 與 Project 狀態） |
 | **暫停點** | 只有一個：PR 草稿確認前 |
 | **State** | 照寫 `<branch-slug>.json`（`mode: "quick"`），續接與 PR MERGED 自動刪檔複用既有機制 |
 
@@ -318,7 +327,7 @@ Verifier 報告首行頂格輸出狀態前綴，主調度進程依前綴分流�
 | **暫停點歸屬** | Workflow 只用於**單一段落內部**的 fan-out，暫停點永遠由主對話掌控、落在任何 Workflow 呼叫的外面。一個 Workflow 呼叫 = 一段不可中斷的並行 |
 | **不變的部分** | state 檔、model 策略、委派規則完全不變——Workflow 只換「並行執行的載體」，不換流程語意 |
 
-> STAGE 3 的多 angle 對抗式審查是這裡唯一會影響品質判斷的適用點：平行 verifier 只負責**找 bug 作為輸入**，reviewer 仍親自收斂判斷並產出報告——與「STAGE 3 審查報告不可委派」的硬規則不衝突。
+> STAGE 3 的多 angle 對抗式審查是這裡唯一會影響品質判斷的適用點：平行 verifier 只負責**找 bug 作為輸入**，reviewer 仍親自收斂判斷並產出報告——與「STAGE 3 審查報告不可委派」的硬規則不衝突。任一 lens 未交回可用結果（逾時、空白、無法解析或自報 `MISSING COVERAGE:`）時，reviewer 須在報告頂部列「缺席視角」段，publisher 再把該段帶進 PR 草稿，不得把缺席當成通過。
 
 ---
 
@@ -346,7 +355,7 @@ graph LR
         G0["STAGE 0·grill<br/>需求盤問<br/>(gen-grill)"] --> A["STAGE 0a/0b<br/>最強推論<br/>(planner + plan-verifier)"]
         A --> B["STAGE 1<br/>輕量<br/>(brancher)"]
         B --> C["STAGE 2<br/>動態分級<br/>(微任務原地 / 實作 / verifier)"]
-        C --> D["STAGE 3<br/>最強推論<br/>(reviewer 親審)"]
+        C --> D["STAGE 3<br/>最強推論<br/>(reviewer 三值裁決)"]
         D --> E["STAGE 4<br/>輕量<br/>(publisher)"]
     end
 
@@ -370,10 +379,13 @@ graph LR
         H0["對外動作 (gh pr create / git push)"]
     end
 
-    subgraph "Hook 強制層 (Plugin hooks.json, fail-closed)"
-        H1["wf-guard-delegate-cwd pre<br/>exit 2 + onFailure: block 阻擋"]
-        H2["wf-guard-stage-check<br/>未進 5 派 responder → exit 2 + block 阻擋"]
-        H4["wf-guard-delegate-cwd post<br/>差集稽核 (只告警)"]
+    subgraph "Hook 強制與側錄層 (Plugin hooks.json)"
+        H1["wf-guard-delegate-cwd pre<br/>exit 2 + onFailure: block"]
+        H2["wf-guard-stage-check<br/>exit 2 + onFailure: block"]
+        H3["wf-guard-worktree-freeze<br/>Edit|Write exit 2 + block"]
+        H4["guard-dangerous-bash<br/>Bash deny/ask (fail-open)"]
+        H5["wf-dev-log<br/>PostToolUse/Failure 側錄"]
+        H6["wf-guard-delegate-cwd post<br/>差集稽核 (只告警)"]
     end
 
     B2 -.被攔檢.-> H1
@@ -398,22 +410,25 @@ graph LR
 
 除了 `wf-state.sh` 的狀態機棘輪之外，本流程具備第二道**不依賴 LLM 自律**的系統級防線：註冊於 Plugin 規格 `hooks/hooks.json` 的 Hook。它們由 Claude Code 執行架構在工具呼叫前後強制執行，LLM 無法繞過或「忘記呼叫」。
 
-> **📌 掛載全面 Plugin 化（已解決本地遺漏風險）**：所有核心守衛均透過 Plugin 的 `hooks/hooks.json` 使用 `${CLAUDE_PLUGIN_ROOT}/hooks/...` 掛載。安裝或載入 Plugin 時自動生效，跟隨 Git 版控同步，徹底擺脫過去手動設定 `.claude/settings.local.json` 在新 clone 或新 worktree 內易遺漏、漂移的殘餘風險。
+> **📌 掛載全面 Plugin 化（已解決本地遺漏風險）**：所有核心守衛均透過 Plugin 的 `hooks/hooks.json` 使用 `${CLAUDE_PLUGIN_ROOT}/hooks/...` 掛載（並由 `tests/test_plugin_hooks.sh` 鎖定）。安裝或載入 Plugin 時自動生效，跟隨 Git 版控同步，徹底擺脫過去手動設定 `.claude/settings.local.json` 在新 clone 或新 worktree 內易遺漏、漂移的殘餘風險。
 
 | Hook | 事件 / matcher | 行為 | 阻擋力與容錯策略 |
 |---|---|---|---|
 | `wf-guard-stage-check.sh` | `PreToolUse` / `Agent` | 偵測派發 `responder` agent 時，若 state 檔的 stage 不是 5 → 阻擋 | 🔴 **exit 2 阻擋 + `onFailure: "block"` (Fail-Closed)** |
 | `wf-guard-delegate-cwd.sh pre` | `PreToolUse` / `mcp__gemini-cli__ask-gemini` | 檢查派發 prompt 是否含目標 worktree 絕對路徑，缺失／不符 → 阻擋；放行時存下主 repo 與 worktree 的 git status 快照 | 🔴 **exit 2 阻擋 + `onFailure: "block"` (Fail-Closed)** |
 | `wf-guard-delegate-cwd.sh post` | `PostToolUse` / `mcp__gemini-cli__ask-gemini` | 讀 pre 端快照做 before/after 差集，偵測目標 worktree 以外的實際寫入與新增 commit | 🟡 **只告警**（動作已完成，回捲無意義，寫入 `cwd-violations.log`） |
+| `wf-guard-worktree-freeze.py` | `PreToolUse` / `Edit\|Write` | 主對話位於已綁定 workflow 的 worktree 時，擋下寫入主 checkout 或其他已綁定 worktree 的 Edit/Write（詞法與 realpath 各判一次）；Bash 寫檔不在範圍 | 🔴 **exit 2 阻擋 + `onFailure: "block"` (Fail-Closed)** |
+| `guard-dangerous-bash.py` | `PreToolUse` / `Bash` | 常駐：`rm -rf` 目標為 `/`、`~`、`$HOME` 與 force push 到 `main` → deny；`git reset --hard`、`git checkout .`／`git restore .`、`git clean -f` → ask | 🔴 **deny／ask + `onFailure: "continue"` (Fail-Open)**（作為 freeze 壞掉時的自救通道） |
+| `wf-dev-log.sh` | `PostToolUse` + `PostToolUseFailure` / `Bash` | 僅側錄帶 `agent_id` 且 `cwd` 位於 linked worktree 的 subagent `Bash` 至 `<worktree>/.claude/workflow-state/dev-log.jsonl`（單次 `syswrite` 追加、>30KB 輸出由 `persistedOutputPath` 補尾段、失敗事件僅採信 `Exit code N`），供 STAGE 2 verifier 對照 | — （fail-open 不阻擋；僅寫入失敗時 stderr 告警並 `exit 1`，絕不 `exit 2`） |
 
 > 註：`cbm-reindex-on-pr.sh`（PR 後自動更新 codebase-memory 索引）屬個人開發環境選用工具，保留於開發者本地 `settings.local.json`，不列入 Plugin 核心守衛。
 
 **設計要點：**
 
-- **`exit 2` 阻擋 + `onFailure: "block"` 達成真正的 Fail-Closed**：`PreToolUse` 的 `exit 1` 屬 non-blocking error，動作照跑；只有 `exit 2` 具阻擋力。更關鍵的是，在 `hooks/hooks.json` 顯式聲明 `"onFailure": "block"`，當 hook 腳本遭遇直譯器異常、相依缺失或執行逾時時，強制攔截工具調用，杜絕以往預設 `continue`（Fail-Open）導致守衛崩潰卻放行危險操作的漏洞。
+- **`exit 2` 阻擋 + `onFailure: "block"` 達成真正的 Fail-Closed**：`PreToolUse` 的 `exit 1` 屬 non-blocking error，動作照跑；只有 `exit 2` 具阻擋力。更關鍵的是，在 `hooks/hooks.json` 為阻斷守衛顯式聲明 `"onFailure": "block"`，當 hook 腳本遭遇直譯器異常、相依缺失或執行逾時時，強制攔截工具調用；而 `guard-dangerous-bash.py` 刻意配置 `"onFailure": "continue"`（Fail-Open），保留在凍結 hook 失效時透過 Bash 自救的逃生通道。
 - **補足 MCP 委派紀律第 1 條的程式強制**。「工作目錄寫死在 prompt」原本只是寫給另一個 LLM 看的道德勸說（Guide），`wf-guard-delegate-cwd` 的 pre 端把它變成確定性檢查（Sensor）——缺絕對路徑就進不去。
 - **偵測範圍有邊界**：post 端建立在 `git status` 之上，只涵蓋主 repo 與已知 git worktree。寫入非 git 目錄（其他專案、家目錄普通檔案）偵測不到——涵蓋那些需要 fs-level 觀察，成本遠超本問題嚴重度，屬另案。
-- **False positive 防護**：兩個 guard 都有多層放行條件（非目標工具、無 state 檔、branch 對不上、stage 不符、不在 worktree 中、路徑命中白名單），任一命中即 `exit 0`。設計上偏向「寧可漏擋也不誤擋」。
+- **False positive 防護**：各守衛都有多層放行條件（非目標工具、無 state 檔、branch 對不上、stage 不符、不在 worktree 中、路徑命中白名單），任一命中即 `exit 0`。設計上偏向「寧可漏擋也不誤擋」。
 - **否決改掛 SubagentStart**：實證查證確認 Claude Code 的 `SubagentStart` 為純觀察型事件，其退出碼與 deny 決策會被 runtime 忽略，無法阻止 subagent 建立；因此堅守 `PreToolUse` 為唯一阻斷攔截點。
 
 > **⚠️ 與委派通道的耦合**：兩個 delegate guard 的 matcher 寫死 `mcp__gemini-cli__ask-gemini`。若日後再換委派傳輸層（如同 2026-08-10 從 `agy -p` 換到 MCP），必須同步更新 hook matcher，否則對應 hook 會靜默失效。
@@ -453,14 +468,15 @@ STAGE 1 之後的 state 檔存在**各自 worktree 內部**，不再是主 repo 
 
 ### Token Budget Gate
 
-| Context 用量 | 行為 |
-|---|---|
-| < 60k | 正常流程 |
-| 60–100k | ⚠️ 提示精簡，委派 agent 只回摘要 |
-| 100–150k | ⚠️ 強制走委派路徑，主對話只保留高層判斷 |
-| > 150k | ⛔ 強制 checkpoint，主動切 session |
+單一事實來源定義於 `references/token-budget-gate.md`（其餘 5 份 workflow 文件統一以區間名稱引用，不重複硬編碼數字），於每次 stage 切換前、STAGE 2 任務／並行批次完成後、以及 STAGE 3 決定多 angle lens 數量時評估：
 
-**閉環機制：** 超標時完成當前最小單元 → 寫入 state → commit 未存變更 → 告知使用者 → 新 session 自動續接。
+| 區間 | 視窗占比（200k 換算僅作附註） | 行為 |
+|---|---|---|
+| **正常區** | `< 40%`（`< 80k`） | 正常流程，不做降載或提示 |
+| **巡航降載區** | `40% ≤ context ≤ 60%`（`80k–120k`） | ⚠️ 首次進入提示一次 + 委派只回摘要 + 完整流程強制 MCP 委派（MCP 不可用走 Fallback 或切 session；Quick 與 STAGE 2 派發煞車微任務除外）+ STAGE 3 收斂為僅派發 `correctness` + `過度工程`（其餘維度主審兜底） |
+| **超限區** | `> 60%`（`> 120k`） | ⛔ 強制 checkpoint，主動切 session |
+
+**閉環機制：** 超標時完成當前最小單元（剛完成 stage 且無須等確認先 `advance`；並行中途超限等當前批次跑完）→ 寫入 state（`interrupted_by=context_budget`）→ commit 變更或打 `chore(wip): [<wf-id>][STAGE <N>] ...` 交接筆記（含部分 `FAIL: CODE` 待修批次）→ 告知識別碼與實際原因並停止；新 session 續接時依 `awaiting_confirmation` 守既有棘輪、僅檢視 `HEAD` 連續 WIP 區段配對 `[<wf-id>][STAGE <N>]`（無前綴舊 WIP 須人工確認），未呼叫 `advance` 時手動 `set interrupted_by=null`。
 
 ---
 
@@ -471,60 +487,45 @@ STAGE 1 之後的 state 檔存在**各自 worktree 內部**，不再是主 repo 
 | 面向 | 優點 | 說明 |
 |------|------|------|
 | **架構完整性** | 端到端覆蓋 | 從需求到 PR 全流程自動化，6 個 stage 涵蓋 SDLC 核心環節 |
-| **成本優化** | Model 動態分級 | 不是所有任務都用 Opus，機械性工作用便宜 model，真正降成本 |
-| **品質保障** | 雙層交叉檢查 | 兩道防線都刻意避免「自己審自己」：(1) STAGE 2 驗收委派獨立 verifier agent（最強推論），與寫代碼的委派後端（可能是便宜 model）不同源；(2) STAGE 3 reviewer 用最強推論，與 implementer 不同源。驗收等級刻意 ≥ 實作等級，確保把關強度。quick 模式砍掉所有儀式時也保留這道閘門 |
-| **換代維護** | Policy over models | model 與 effort 均綁在 agent frontmatter（別名如 `opus`/`sonnet` 與 `xhigh`/`max`/`high`），子 agent 自動覆蓋 session 預設。換代時別名自動指向最新模型；調整角色推論強度只需改動對應 agent 檔兩行宣告，呼叫端與主文件完全解耦。 |
-| **韌性** | Token Budget Gate 閉環 | 長流程不會因 context 爆炸而丟失進度，state 持久化是真正的救生圈 |
+| **成本優化** | Model 動態分級 + 派發煞車 | 不是所有任務都用 Opus，機械性工作用便宜 model，微任務原地處理免去子代理來回，真正降成本 |
+| **品質保障** | 雙層交叉檢查 + Dev Log 側錄 | 兩道防線都刻意避免「自己審自己」：(1) STAGE 2 驗收委派獨立 verifier agent（最強推論）並對照 `wf-dev-log.sh` 側錄；(2) STAGE 3 reviewer 用最強推論，與 implementer 不同源。quick 模式砍掉所有儀式時也保留這道閘門 |
+| **換代維護** | Policy over models | model 別名與 effort 參數宣告式綁定於 agent frontmatter，主流程不散落版本 ID |
+| **韌性** | Token Budget Gate 三段巡航閉環 | 長流程於巡航區即主動降載、超限區強制 checkpoint 並安全續接 |
 | **可恢復性** | per-worktree state 檔 | session 中斷後可續接，`interrupted_by` 區分主動離開 vs 系統保護 |
-| **多流程並行** | worktree 隔離 + workflow-id | 同 repo 可同時跑多個 workflow，STAGE 1 起各自在專屬 worktree 內達成零鎖並行（工作目錄本身分開，比純切 branch 更徹底）；STAGE 0a/0b pending 階段靠 workflow-id 持久化補上唯一缺口 |
+| **多流程並行** | worktree 隔離 + workflow-id + 凍結守衛 | 同 repo 可同時跑多個 workflow，STAGE 1 起各自在專屬 worktree 內達成零鎖並行，並以 `wf-guard-worktree-freeze.py` 防止主對話越界修改主 repo |
 | **並行效率** | 條件式並行 + 三規則契約 | 不盲目並行，有明確的衝突偵測和失敗處理策略 |
 | **人在迴路** | 關鍵暫停點 | 規格、計畫、分支、每個任務、審查、PR 都有確認點，不會脫韁 |
 | **靈活入口** | Quick Commands + jump mode + quick 模式 | 可以從任意 stage 切入，不強迫跑完整流程；小修正有專屬單暫停點快速通道 |
-| **退回機制** | STAGE 3 → STAGE 2 迴圈 | 審查不通過不是死路，有明確的退回路徑 |
-| **失敗處理** | 分級 retry + 基礎設施分流 | 邏輯失敗重試上限 2 次並最多升級 1 次 tier；基礎設施錯誤（400、429、5xx、連線中斷、`FAIL: INFRA`）不計入失敗次數，同 tier 重試或暫停求助，避免盲目升級 |
+| **退回機制** | STAGE 3 → STAGE 2 有界迴圈 + 三值裁決 + 計畫更新閘門 | 審查不通過不是死路，有明確退回路徑；每次退回留理由且強制更新計畫，第 3 次起強制問人，`CONCERNS` 讓「可過但留案」不必假裝 PASS |
+| **失敗處理** | 分級 retry + 階層式驗收 + 人工兜底 | `FAIL: CODE` 與 `FAIL: INFRA` 分流；重試有上限，超過就停下來問人，不無限迴圈 |
 
 ### ❌ 缺點
 
 | 面向 | 缺點 | 嚴重度 | 說明 |
 |------|------|--------|------|
 | **過度工程** | ~~小功能走全流程太重~~ | ✅ 已解決 | quick 模式已補上逃生艙：小修正走「branch → 直改 → reviewer 快掃 → PR」單暫停點通道。殘餘風險：「是否屬於小修正」的判斷仍靠 LLM 自律，quick 被拿來跑大功能時只有「中途升級轉完整流程」這條軟性防線 |
-| **暫停點過多** | ~~Human-in-the-loop 頻率太高~~ | ✅ 已解決 | `pause_level` 已於 2026-08-06（`9bce068`）落地，暫停頻率成為可選粒度：`strict`（預設，維持原本 6 個固定暫停點 + STAGE 2 逐任務）／`balanced`（只停 `0b` 計畫確認、`2` 實作整體完成、`4` PR 發布前，STAGE 2 逐任務暫停全關）／`autonomous`（全不停）。判定收斂於 `wf-state.sh:141` `should_pause()` 單一來源，`stage-done`/`task-done` 兩處呼叫；欄位缺失或值異常一律退回 `strict`，壞掉的方向偏向多停一次。詳見 SKILL.md:197-211。**殘餘風險**：`autonomous` 會讓 `gh pr create` 不經過目就執行，故 SKILL.md:211 明列除非使用者要求無人值守，否則優先建議 `balanced` |
-| **委派後端依賴** | ~~外部 CLI 是單點故障~~ 傳輸層已換，依賴本身仍在 | 🟡 中（原 🟡 中，性質改變） | 2026-08-10 傳輸層由 `agy -p` headless 改為 MCP（`mcp__gemini-cli__ask-gemini`），**解決的是「委派根本跑不動」**——舊路徑因 stdin/權限問題實際一律落到 fallback，orchestrator 模式形同虛設。**未解決的**：後端仍是單一外部依賴（MCP server 掛掉照樣退 fallback），且新路徑帶來兩個舊路徑沒有的缺口——(1) MCP 無法指定 cwd；**此項已於 `wf-guard-delegate-cwd` 落地後大幅收斂**：pre 端檢查 prompt 含目標 worktree 絕對路徑、缺失即 `exit 2` 阻擋，已從文件層自律升級為程式強制，殘餘的是 post 端只告警不回捲、且偵測範圍限於 git worktree（見「Hook 強制層」）；(2) 無 `--print-timeout` 對應機制，長任務卡住只能人為中斷，這條**仍是純粹的文件層規避**（靠拆小任務） |
-| **Model 假設** | 綁定 Anthropic 模型族 | 🟢 低 | 已大幅收斂：版本 ID 全數移除，model/effort 綁在 agent frontmatter（別名），SKILL.md 只寫推論等級名——同代升級與跨代換代都免改。環境啟動時自動注入 `alwaysThinkingEnabled: true`，消除高 effort 與 thinking disabled 組合產生的 Messages API 400 錯誤。殘餘綁定：`opus`/`sonnet` 別名與 effort 參數仍是 Claude Code 專有，若換到非 Anthropic 生態，需重寫的只剩每個 agent 檔的兩行 frontmatter，等級語意可原樣搬移 |
-| **狀態檔脆弱** | ~~JSON 手動管理無校驗~~ | ✅ 已解決 | `skills/gen-dev-workflow/scripts/wf-state.sh` 成為 state 檔唯一存取入口：schema 校驗（含 `schema_version` 欄位）+ 原子寫入（tmp → jq 驗證 → mv），壞資料進不了磁碟、寫入半途中斷不留半套 state；`get` 讀取即校驗，腐壞檔立即失敗而非靜默續接 |
-| **並行複雜度** | 契約規則難以程式化驗證 | 🟡 中 | 「寫入路徑不重疊」「共享資源指定唯一 owner」靠 planner 在計畫中標好——但 planner 本身是 LLM，標錯怎麼辦？沒有靜態檢查機制 |
-| **Context 估算** | Token 用量無法精確測量 | 🟡 中 | Token Budget Gate 依賴「評估主對話 context 用量」，但 LLM 無法精確知道自己的 context 用了多少 token。60k / 100k / 150k 的閾值在實務上只能靠啟發式猜測 |
+| **暫停點過多** | ~~Human-in-the-loop 頻率太高~~ | ✅ 已解決 | `pause_level` 已於 2026-08-06（`9bce068`）落地，暫停頻率成為可選粒度：`strict`（預設）／`balanced`（只停 `0b`、`2`、`4`）／`autonomous`（全不停）。判定收斂於 `wf-state.sh` `should_pause()` 單一來源，欄位缺失或異常一律退回 `strict` |
+| **委派後端依賴** | ~~外部 CLI 是單點故障~~ 傳輸層已換，依賴本身仍在 | 🟡 中 | 2026-08-10 傳輸層改為 MCP（`mcp__gemini-cli__ask-gemini`）；`wf-guard-delegate-cwd` 的 pre 端已強制檢查工作目錄絕對路徑，但 post 端只告警不回捲且限於 git worktree；另無 `--print-timeout` 對應機制，長任務仍靠拆小任務規避 |
+| **Model 假設** | 綁定 Anthropic 模型族 | 🟢 低 | 版本 ID 已移除，model/effort 綁在 agent frontmatter（別名），換到非 Anthropic 生態僅需重寫各 agent frontmatter 兩行 |
+| **狀態檔脆弱** | ~~JSON 手動管理無校驗~~ | ✅ 已解決 | `scripts/wf-state.sh` 成為 state 檔唯一存取入口：schema 校驗 + 原子寫入（tmp → jq 驗證 → mv），腐壞檔立即失敗而非靜默續接 |
+| **並行複雜度** | 契約規則難以程式化驗證 | 🟡 中 | 「寫入路徑不重疊」「共享資源指定唯一 owner」靠 planner 在計畫中標好——但 planner 本身是 LLM，標錯沒有靜態檢查機制 |
+| **Context 估算** | Token 用量無法精確測量 | 🟡 中 | Token Budget Gate 已改為三段視窗占比（`40%` / `60%`），但仍依賴啟發式評估主對話 context 占比，實務上無法取得跨宿主精確 token 讀數 |
 | **缺乏回滾** | 沒有 undo/rollback 機制 | 🟡 中 | STAGE 2 如果 implementer 寫了爛 code 且已 commit，STAGE 3 退回 STAGE 2 只是「重做」，不會自動 `git revert`。壞 commit 會留在歷史中 |
-| **STAGE 5/6 脫節** | 獨立入口與主流程不連貫 | 🟡 低 | STAGE 5、6 都是「獨立入口」。STAGE 5 串聯 responder → reviewer → publisher，已透過 `wf-guard-stage-check.sh` 實體攔截「未 advance 即派發 responder」之違規；STAGE 6 已新增文件同步（gen-sync-docs-by-branchs → gen-commit）避免 docs 過期，並在收尾推薦 `/retro` 進行環境回顧。但兩者仍靠使用者手動觸發、不自動偵測 PR 合併狀態 |
-| **文件 vs 執行** | Skill 是文件，不是程式 | 🟢 低（原 🟡 中） | 可程式化的 guard 已從文件搬進程式碼層：(1) `skills/gen-dev-workflow/scripts/wf-state.sh` 狀態機實作——sequence 模式非法轉移直接 exit 1（合法路徑 16 條寫死在轉移表；quick/jump 走單向 upgrade）；(2) 暫停點棘輪——`stage-done`/`task-done` 後未帶 `--confirmed` 的 `advance` 一律拒絕；(3) Hook 強制層隨 Plugin 自動掛載，且 PreToolUse 具備 `exit 2` + `onFailure: "block"` 的硬性攔截力 |
-| **Hook 層脆弱** | ~~掛載點不進版控、fail-open 漏洞~~ | ✅ 已大幅解決 | (1) **掛載全面版控化（Issue #203）**：守衛改由 Plugin 規範之 `hooks/hooks.json` 自動掛載，隨 repo 進版控，新 clone 或新 worktree 自動生效，徹底解決本地設定遺漏與靜默失效問題；(2) **Fail-Closed 防禦宣告（Issue #220）**：在 `hooks/hooks.json` 顯式配置 `"onFailure": "block"`，當 PreToolUse 守衛腳本 crash、直譯器報錯或逾時時強制攔截（Fail-Closed），徹底杜絕以往預設 `continue` 放行危險操作的漏洞；(3) **殘餘限制**：delegate guard 的 matcher 寫死 `mcp__gemini-cli__ask-gemini`，換傳輸層需同步更新 matcher |
-| **錯誤傳播** | 早期 stage 錯誤會放大 | 🟢 低（原 🟡 中） | 兩道前置閘門大幅阻斷錯誤向後放大：(1) **STAGE 0·grill** 前置盤問（Q5 既有覆蓋實查強制查 codebase 事實而非信散文敘述）擋住需求輸入偏差；(2) **STAGE 0b plan-verifier** 獨立 Opus 對抗初審（READY/REVISE 二值契約）以挑刺立場審查資料結構、邊界條件與回滾措施，破除人類橡皮圖章盲審 |
-| **微任務派發與驗收模糊** | ~~微小改動盲目派發子進程、驗收結論模糊~~ | ✅ 已解決 | (1) **派發煞車 (Dispatch Brake)**：明定單檔 ≤ 20 行且無公共 API 變更之微任務強制原地修改與跑測，消滅子進程冷啟動延遲；(2) **Verifier 階層式契約**：強制首行頂格輸出 `PASS / FAIL: CODE / FAIL: INFRA`，並將環境故障（`FAIL: INFRA`）與代碼缺陷分離處理，避免環境抖動造成錯誤升級 |
-| **STAGE 1 斷裂** | ~~`promote` 後 `stage-done 1` 恆遭拒（Bug 1.6）~~ | ✅ 已解決 | 2026-07-30 曾以 SKILL.md Workaround 繞過（連跑兩次 `advance --confirmed`）；2026-09-28（Issue #177 / PR #178）正式修復 `wf-state.sh promote` 自動推進至 stage 1 並加入來源狀態防禦，徹底廢除該 Workaround，守住人機確認閘門。詳見 [`docs/brainstorm/2026-10-25-workflow-brainstorm.md`](../brainstorm/2026-10-25-workflow-brainstorm.md) §8.2 B1。 |
-| **狀態機漏洞** | ~~缺少任務完成與 STAGE 5 閉環校驗~~ | ✅ 已解決 | 已在 `wf-state.sh` 補齊 `completed_tasks` 數量是否與 `total_tasks` 吻合的雙向檢查（`<` 與 `>` 均攔截），並於轉移表擴充 16 條合法轉移（含 STAGE 5/6 循環與退回規則），防堵漏洞。 |
-| **腳本脆弱性** | ~~`wf-state.sh` 隱含多個 Bash Bug~~ | ✅ 已解決 | 2026-07-21 修復了 5 個 Bash 執行階段漏洞：參數不足導致 `shift 2` crash、無 `=` 的 `set` 參數致 JSON 損毀、負數被錯誤轉為字串、原子寫入失敗時殘留暫存檔，以及 `advance` 任務校驗誤用函式外 `local` 致 `set -e` crash。 |
-| **垃圾回收缺失**| ~~廢棄 Pending 檔無人清理~~ | ✅ 已解決 | 於 `wf-state.sh` 實作 `prune` 指令，可安全清理遺留超過 7 天的孤兒 `.pending-<wf-id>.json`。 |
+| **STAGE 5/6 脫節** | 獨立入口與主流程不連貫 | 🟡 低 | STAGE 5、6 都是獨立入口（已補上 `done→5`、`done→6` 合法重入）。STAGE 5 修改若引入新 bug 沒有機制退回 STAGE 2；STAGE 6 仍靠使用者手動觸發，不自動偵測 PR 合併狀態 |
+| **文件 vs 執行** | Skill 是文件，不是程式 | 🟡 中（原 🔴 高） | 可程式化的 guard 已從文件搬進 `scripts/wf-state.sh`（18 條轉移表、暫停點棘輪、`set` 白名單、任務完整性雙向校驗、STAGE 3 三值裁決與計畫雜湊閘門）。**殘餘風險**：LLM 仍可能根本不呼叫腳本，context 用量估算依然無法程式化 |
+| **Hook 層耦合** | matcher 與通道耦合、無 state 放行 | 🟡 低（原 🟡 中） | 掛載已隨 Plugin `hooks/hooks.json` 進版控解決本地遺漏風險；殘餘兩個邊界：(1) delegate guard matcher 寫死 `mcp__gemini-cli__ask-gemini`，換委派傳輸層會靜默失效；(2) false positive 防護以「無 state 檔即放行」為條件（為避免誤擋而接受的代價） |
+| **錯誤傳播** | 早期 stage 錯誤會放大 | 🟡 中 | 已由 STAGE 0·grill（五項判準 + Q5 既有覆蓋實查）與 STAGE 0b `plan-verifier` 對抗初審大幅緩解進入階段的偏差，但仍無後期回溯重塑規格的自動化機制 |
+| **STAGE 1 斷裂** | ~~`promote` 後 `stage-done 1` 恆遭拒（Bug 1.6）~~ | ✅ 已解決 | 2026-09-28（Issue #177 / PR #178）正式修復 `wf-state.sh promote` 自動推進至 stage 1 並加入來源狀態防禦。詳見 [`docs/brainstorm/2026-11-09-workflow-brainstorm.md`](../brainstorm/2026-11-09-workflow-brainstorm.md) §8.2 B1 |
+| **狀態機漏洞** | ~~缺少任務完成與 STAGE 5 閉環校驗~~ | ✅ 已解決 | 已於 `wf-state.sh` 補齊 `completed_tasks` 與 `total_tasks` 雙向校驗，並補齊 STAGE 5 退回與 `done→5`/`done→6` 重入路徑 |
+| **腳本脆弱性** | ~~`wf-state.sh` 隱含多個 Bash Bug~~ | ✅ 已解決 | 已修復 5 個 Bash 執行階段漏洞並由自動化測試套件覆蓋 |
+| **垃圾回收缺失** | ~~廢棄 Pending 檔無人清理~~ | ✅ 已解決 | 已實作 `prune` 指令，安全清理遺留超過 7 天的孤兒 `.pending-<wf-id>.json` |
 
 ## 🐧 Linus 式總結
 
-> 「這個 workflow 設計的核心問題是：它試圖用 markdown 文件模擬一個 state machine，然後『希望』LLM 會遵守所有規則。這就像寫一份『請不要碰野指針』的安全規範給 C 語言實習生，然後期待程式永遠不會 Segment Fault 一樣荒謬。幸好，作為最後防線的 Shell 腳本（`wf-state.sh`）與 Plugin Hook 強制層已經被加固，擋下了絕大多數的越權行為。」
+> 「這個 workflow 設計的核心問題是：它試圖用 markdown 文件模擬一個 state machine，然後『希望』LLM 會遵守所有規則。這就像寫一份『請不要碰野指針』的安全規範給 C 語言實習生，然後期待程式永遠不會 Segment Fault 一樣荒謬。幸好，作為最後防線的 Shell 腳本（`wf-state.sh`）與 Plugin Hook 守衛層已經被加固，擋下了絕大多數的越權行為。」
 
-**最值得保留的設計：** Token Budget Gate 閉環 + per-worktree state 檔的中斷續接。這是解決 LLM context 爆炸這個**真實問題**的務實方案。多 workflow 並行更是把「並行衝突」這個特殊情況用數據結構直接消滅——STAGE 1 起各流程各佔一個獨立 worktree，工作目錄本身分開，連 state 檔撞名都不可能，而不是加鎖去處理它——好品味。
+**最值得保留的設計：** Token Budget Gate 三段主動巡航閉環 + per-worktree state 檔的中斷續接。這是解決 LLM context 爆炸這個**真實問題**的務實方案。多 workflow 並行更是把「並行衝突」這個特殊情況用數據結構直接消滅——STAGE 1 起各流程各佔一個獨立 worktree，工作目錄本身分開，連 state 檔撞名都不可能，而不是加鎖去處理它——好品味。
 
-**已修掉的問題：**
-1. **缺少輕量模式**：quick 模式已補上（單暫停點、不建 worktree、branch → 直改 → reviewer 快掃 → PR），10 行 fix 不再跑 6 個 stage。
-2. **參數配置收斂與 400 防護**：model 與 effort 全數收斂於 agent frontmatter 宣告式綁定；主流程啟動前由編排器在 `.claude/settings.local.json` 寫入 `"alwaysThinkingEnabled": true`，徹底消除高 effort 搭配 thinking disabled 造成的 HTTP 400 組合約束崩潰。
-3. **跨工作區盲區與 Quick 升級逃逸**：已在 SKILL.md 規範中強制利用 `git worktree list` 跨區掃描以及升級時強制建置工作區來修補。
-4. **腳本底層漏洞與轉移表完整性**：修復了 `wf-state.sh` 的 5 個 Bash 執行階段 bug，並將 `legal_transition` 擴展為 16 條完整路徑（涵蓋 STAGE 5/6 全部轉移），加入任務數量雙向檢查（防範任務計數異常溢出）與 prune GC。
-5. **STAGE 1 規劃文件搬移與 Bug 1.6**：新增步驟將未 commit spec/plan 檔複製進新 worktree；2026-09-28（Issue #177 / PR #178）正式修復 `wf-state.sh promote` 自動推進 stage 至 1 並校驗來源狀態，徹底廢除連跑兩次 advance 的 Workaround。
-6. **暫停點密度可調**：`pause_level` 落地，提供 `strict`／`balanced`／`autonomous` 三級粒度。
-7. **需求對齊與計畫盲審破除**：STAGE 0·grill 前置需求盤問（Q5 既有覆蓋實查必跑）消滅輸入偏差；STAGE 0b 導入 `plan-verifier`（獨立 Opus 對抗初審）以 `READY` / `REVISE` 契約破除人類橡皮圖章盲審。
-8. **微任務派發煞車與階層式驗收**：STAGE 2 導入派發煞車（單檔 ≤ 20 行留在原地修改與測驗，嚴禁派發 subagent）；Verifier 實施 `PASS / FAIL: CODE / FAIL: INFRA` 三態契約，分流代碼缺陷與環境故障，杜絕盲目升級。
-9. **Hook 強制層版控化與 Fail-Closed**：全面改由 Plugin 規範 `hooks/hooks.json` 自動掛載，且 PreToolUse 守衛顯式宣告 `"onFailure": "block"`，守衛 crash 時堅決阻斷，終結 Fail-Open 漏洞。
-10. **STAGE 6 `/retro` 環境回顧**：結尾建議執行 `/retro`，堅持「機械性違規寫檢查（Hook/Linter/斷言），絕不寫進 prompt 道德勸說」的品味，唯有判斷型問題才修訂指引。
+**最危險的假設（更新後）：** 原本是「markdown 指令 = 程式碼保證」；guard 進了 `wf-state.sh` 並加上 Plugin Hook 層（`wf-guard-stage-check`、`wf-guard-delegate-cwd`、`wf-guard-worktree-freeze`、`guard-dangerous-bash`、`wf-dev-log`）之後，核心不變式已移到 harness 執行層，**LLM 不能選擇不觸發**。
 
-**最危險的假設（更新後）：** 原本是「markdown 指令 = 程式碼保證」；guard 進了 `wf-state.sh`、Hook 改由 Plugin 自動掛載且 PreToolUse 宣告 `"onFailure": "block"` 之後，假設進一步縮小為「LLM 會記得呼叫腳本產生 state 檔」。
-
-而 hook 層補上了**第二道不依賴自律的防線**——這是關鍵差異：`wf-state.sh` 要 LLM 主動呼叫才有用，hook 則由 harness 在工具呼叫前後強制執行，**LLM 不能選擇不觸發**。`wf-guard-stage-check` 擋掉「沒推進到 STAGE 5 就派 responder」，`wf-guard-delegate-cwd` 擋掉「派發 prompt 沒寫工作目錄」，兩者都不需要 LLM 配合。
-
-**殘餘的自律面：** (1) 不呼叫 `wf-state.sh` 就沒有 state 檔，而兩個 guard hook 都以「找不到 state 檔即放行」為 false positive 防護——**不寫 state 反而繞過了 guard**，這是設計上為避免誤擋而接受的代價；(2) hook matcher 寫死委派通道名稱（`mcp__gemini-cli__ask-gemini`），換傳輸層會靜默失效；(3) context 用量估算依然無程式解。
+**殘餘的自律面：** (1) 不呼叫 `wf-state.sh` 就沒有 state 檔，部分 guard 以「找不到 state 檔即放行」為 false positive 防護——這是為避免誤擋而接受的代價；(2) delegate hook matcher 寫死委派通道名稱，換傳輸層會靜默失效；(3) context 用量估算依然無跨宿主程式解。
