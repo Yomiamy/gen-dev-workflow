@@ -92,7 +92,7 @@ ok_run "0a→0b 合法" "$WF" advance "$F" 0b --confirmed
 ok_run "0b→1 合法" "$WF" advance "$F" 1 --confirmed
 ok_run "1→2 合法" "$WF" advance "$F" 2 --confirmed
 ok_run "2→3 合法" "$WF" advance "$F" 3 --confirmed
-ok_run "3→2 退回合法（審查不通過）" "$WF" advance "$F" 2 --confirmed
+ok_run "3→2 退回合法（審查不通過）" "$WF" advance "$F" 2 --confirmed --reason "審查不通過"
 
 echo "== STAGE 3 閘門：任務未做完不得推進 =="
 new_env
