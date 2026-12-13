@@ -35,16 +35,16 @@ STAGE 0·grill sits after `init` and before the planner dispatch. It is a conver
 
 | Stage | Tasks & Responsibilities | Agent / Skill | Model | Effort | Delegation |
 |:--|:--|:--|:--|:--|:--|
-| **0**·grill Requirement grilling | Gate on five criteria (problem definition / trigger scenario / success criteria / scope boundary / existing-coverage check); Q5 always runs even when short-circuited | gen-grill skill (in-session) | main session (`opus`) | `xhigh` | ❌ No delegation |
+| **0**·grill Requirement grilling | Gate on five criteria (problem definition / trigger scenario / success criteria / scope boundary / existing-coverage check) with yes-default framing; Q5 always runs even when short-circuited | gen-grill skill (in-session) | main session (`opus`) | `xhigh` | ❌ No delegation |
 | **0a** Feature Spec | Dual parallel tracks: Project context gathering / Similar feature code investigation, synthesized into `docs/features/` | planner | `opus` | `xhigh` | ❌ No delegation |
-| **0b** Implementation Plan & Adversarial Review | Data structures, file changes, task breakdown → `docs/plans/`; `plan-verifier` independent Opus review (binary READY/REVISE contract) | planner + plan-verifier | `opus` | `xhigh` | ❌ No delegation |
-| **1** Issue + Worktree | Issue body with 5 standard sections (zh-tw); create worktree + branch following `gen-dev-worktree` rules | gen-gh-issue skill + brancher | `sonnet` | `high` | ✦ `gh issue create`, `git worktree add` |
+| **0b** Implementation Plan & Adversarial Review | Data structures, file changes, task breakdown → `docs/plans/` + `set plan=` binding; `plan-verifier` independent Opus review (binary READY/REVISE contract) | planner + plan-verifier | `opus` | `xhigh` | ❌ No delegation |
+| **1** Issue + Worktree | Issue body with 5 standard sections (zh-tw), `--assignee @me` & Project `In Progress`; create worktree + branch following `gen-dev-worktree` rules | gen-gh-issue skill + brancher | `sonnet` | `high` | ✦ `gh issue create`, `git worktree add` |
 | **2** Implementation | ≥2 independent tasks with non-overlapping write paths → parallel; otherwise sequential | implementer (microtasks handled in-place) | `sonnet` | `max` | ✦ Code + Tests + Commits |
-| **2** Acceptance | Two phases: spec compliance → code quality (Hierarchical: PASS / FAIL: CODE / FAIL: INFRA) | verifier (read-only; in-place for microtasks) | `opus` | `xhigh` | ❌ Independent verification |
-| **3** Review | Root cause analysis; never allow the authoring model to review its own code | reviewer | `opus` | `xhigh` | ❌ No delegation |
-| **4** Publish | `gen-pr` generates description (Summary + Issues Fixed / Solutions), push + create PR | publisher + gen-pr skill | `sonnet` | `high` | ✦ Diff analysis; executes `gh pr create` directly |
-| **5** Respond to Review | Per-comment judgment → reviewer cross-verification → publisher updates PR | responder → reviewer → publisher | `sonnet` / `opus` / `sonnet` | `high` / `xhigh` / `high` | ❌ No delegation |
-| **6** Cleanup Worktree | Sync docs back → commit → remove worktree (**branches are always preserved**; `/retro` recommended at conclusion) | gen-sync-docs-by-branchs → gen-commit → worktree-close-cleanup | — | — | ❌ Run in main session |
+| **2** Acceptance | Two phases: spec compliance → code quality (Hierarchical: PASS / FAIL: CODE / FAIL: INFRA) + `wf-dev-log.sh` canary & claim cross-check | verifier (read-only; in-place for microtasks) | `opus` | `xhigh` | ❌ Independent verification |
+| **3** Review | Root cause analysis, three-value verdict (`REVIEW: PASS\|CONCERNS\|FAIL`), `MISSING COVERAGE` contract, rework cap (3rd rework asks user) & plan update gate (`plan_sha256`) | reviewer | `opus` | `xhigh` | ❌ No delegation |
+| **4** Publish | `gen-pr` generates description (incl. `CONCERNS` / `MISSING COVERAGE`), always `git push`, `gh pr create --assignee @me` & Project `In Progress` | publisher + gen-pr skill | `sonnet` | `high` | ✦ Diff analysis; executes `git push` / `gh pr create` directly |
+| **5** Respond to Review | Per-comment judgment → reviewer cross-verification → publisher updates PR (supports `done→5` re-entry) | responder → reviewer → publisher | `sonnet` / `opus` / `sonnet` | `high` / `xhigh` / `high` | ❌ No delegation |
+| **6** Cleanup Worktree | Sync docs back → commit → remove worktree (supports `done→6` re-entry; **branches are always preserved**; `/retro` recommended at conclusion) | gen-sync-docs-by-branchs → gen-commit → worktree-close-cleanup | — | — | ❌ Run in main session |
 
 ### Per-task Tiering in STAGE 2
 
@@ -70,9 +70,9 @@ Even if MCP delegation is available, the following must never be delegated:
 ### Two Distinct Feedback Loops
 
 - **STAGE 2 Internal Retry**: 2 failures within the same tier → escalate one tier for 1 retry (maximum of one tier escalation). Infrastructure errors (400 effort/thinking, 429, 5xx, disconnections) **do not count toward the failure threshold**—switching to a stronger model does not fix infrastructure errors.
-- **STAGE 3 Rejection**: The entire stage returns to STAGE 2 for rework only if review fails.
+- **STAGE 3 Rejection**: Returns to STAGE 2 for rework on `FAIL` (requires updating the bound plan file so `plan_sha256` changes, plus mandatory `--reason`). From the 3rd rework onward, pauses for human decision regardless of `pause_level`.
 
-These two loops must not be conflated. Additionally, **Proactive Interruption**: When token context exceeds 150k, the Token Budget Gate pauses and migrates to a new session, resuming directly at the current stage.
+These two loops must not be conflated. Additionally, **Proactive Cruising & Interruption (Token Budget Gate)**: Uses window-percentage tiers as the single source of truth — Normal (`< 40%`), Cruising (`40%–60%`: concise summaries, MCP delegation preference, STAGE 3 converges to `correctness` + over-engineering lenses), and Over-limit (`> 60%`: forced checkpoint with scoped `chore(wip): [<wf-id>][STAGE <N>]` handoff and session migration).
 
 ### Parallel Acceleration (Opt-in Required)
 
@@ -89,8 +89,9 @@ Detailed stage rules are located in `skills/gen-dev-workflow/references/`: `stat
 
 | Dependency | Requirement | Purpose |
 |:---|:---|:---|
-| `jq` | **Required** | Handles all JSON state read/write operations in `wf-state.sh` |
-| `python3` | **Required** | Used by `wf-guard-delegate-cwd.sh` hook guard for CWD boundary enforcement |
+| `jq` | **Required** | Handles all JSON state read/write operations in `wf-state.sh` and `wf-dev-log.sh` |
+| `python3` | **Required** | Used by `wf-guard-delegate-cwd.sh`, `wf-guard-worktree-freeze.py`, and `guard-dangerous-bash.py` |
+| `perl` | **Required** | Used by `wf-dev-log.sh` for atomic `syswrite` JSONL appends (pre-installed on macOS/Linux) |
 | `gh` CLI | Required for STAGE 1 & 4 | Creates GitHub issues and pull requests |
 | `git` ≥ 2.5 | Required | Git worktree support |
 | `gemini-mcp-tool` | Optional | Used for agent delegation; falls back to main session if unavailable |
@@ -104,8 +105,9 @@ skills/ (remaining 22)       Supporting skills: gen-pr / gen-commit / gen-gh-iss
 agents/                      8 specialized roles: planner / implementer / verifier /
                              reviewer / publisher / brancher / responder /
                              plan-verifier
-hooks/                       stage-check (ratchet enforcement) + delegate-cwd (delegation boundary sandbox)
-tests/                       Tier 1 state machine + Tier 2 hook pure functions + Tier 3 skill spec
+hooks/                       5 hooks mounted via hooks.json: stage-check + delegate-cwd +
+                             worktree-freeze (Edit|Write) + dangerous-bash (Bash) + wf-dev-log
+tests/                       Tier 1 state machine (5 suites) + Tier 2 hooks (5 suites) + Tier 3 skill spec
 examples/sandbox/            Manual mock project for end-to-end smoke testing
 docs/diagrams/               Interactive workflow diagrams (.workflow.json spec + .html)
 ```
@@ -120,9 +122,9 @@ Three-tier testing strategy:
 
 | Tier | Target | Automation |
 |:--|:--|:--|
-| 1 | `wf-state.sh` state machine invariants (ratchet, invalid transitions, `pause_level`, batch cursor, promote advancement, total_tasks gate) | ✅ 42 assertions |
-| 2 | Hook pure functions (allowlist, path checking, diff computation) | ✅ |
-| 3 | Retro skill specification verification | ✅ 5 assertions |
+| 1 | `wf-state.sh` state machine invariants (ratchet, 18 legal transitions incl. `done→5/6`, `pause_level`, batch cursor, promote advancement, `total_tasks` gate, STAGE 3 rework cap & three-value verdict, rework `plan_sha256` update gate) | ✅ 5 test suites |
+| 2 | Hook guards & side-channel logging (`hooks.json` registration, `wf-guard-delegate-cwd` pure logic, `wf-guard-worktree-freeze`, `guard-dangerous-bash`, `wf-dev-log`) | ✅ 5 test suites |
+| 3 | Retro skill specification verification | ✅ 1 test suite |
 | Manual | End-to-end wiring smoke test (skill loading, agent dispatch, hook interception) | ❌ Manual, see `examples/sandbox/README.md` |
 
 Tier 3 is intentionally not automated: the subject under test is Claude's behavior after reading `SKILL.md`. The cost of mocking the entire execution environment far exceeds the validation value. Running quick mode manually once after modifying workflows is sufficient.
