@@ -1,0 +1,213 @@
+---
+import type { VisualId } from '../data/site';
+
+interface Props {
+  id: VisualId;
+  alt: string;
+}
+
+const { id, alt } = Astro.props;
+---
+
+{id === 'hero' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>claude-code · gen-dev-workflow</span>
+      <span class="badge teal">8 agents · 5 hooks</span>
+    </div>
+    <div class="panel-body">
+      <div class="line">
+        <span class="prompt">$</span>
+        <span>/gen-dev-workflow Build offline sync queue</span>
+      </div>
+      <div class="stage-strip">
+        <div class="stage-node active"><strong>0·grill</strong><span>gen-grill · 5 criteria</span></div>
+        <div class="stage-node"><strong>0a / 0b</strong><span>planner + plan-verifier</span></div>
+        <div class="stage-node"><strong>1 · Worktree</strong><span>brancher · issue + branch</span></div>
+        <div class="stage-node active"><strong>2 · Impl + Verify</strong><span>implementer + verifier</span></div>
+        <div class="stage-node"><strong>3 · Review</strong><span>reviewer · 3-value verdict</span></div>
+        <div class="stage-node"><strong>4 · Publish</strong><span>publisher · push + PR</span></div>
+      </div>
+      <div class="ok-box">
+        ⏸ wf-state.sh stage-done 0b → awaiting_confirmation=true (strict ratchet)
+      </div>
+      <div class="badge-row">
+        <span class="badge ok">18 legal transitions</span>
+        <span class="badge teal">done → 5 / 6 re-entry</span>
+        <span class="badge warn">11 test suites passing</span>
+      </div>
+    </div>
+  </div>
+)}
+
+{id === 'planning' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>STAGE 0·grill → 0a → 0b</span>
+      <span class="badge teal">opus · xhigh</span>
+    </div>
+    <div class="panel-body">
+      <div class="kv-list">
+        <div class="kv">
+          <span class="kv-key">Q1–Q4 · Frontier Tree</span>
+          <span class="kv-val">Yes-default framing · --- separated</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">Q5 · Existing Coverage</span>
+          <span class="kv-val">Mandatory codebase check (even on shortcut)</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">planner → docs/plans/</span>
+          <span class="kv-val">wf-state.sh set plan=&lt;path&gt;</span>
+        </div>
+      </div>
+      <div class="badge-row">
+        <span class="badge ok">plan-verifier: READY</span>
+        <span class="badge warn">REVISE (max 2 edits → human)</span>
+      </div>
+    </div>
+  </div>
+)}
+
+{id === 'ratchet' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>wf-state.sh · ratchet + worktree</span>
+      <span class="badge ok">atomic jq write</span>
+    </div>
+    <div class="panel-body">
+      <div class="line">
+        <span class="prompt">$</span>
+        <span>wf-state.sh advance state.json 2</span>
+      </div>
+      <div class="alert-box">
+        exit 1 · stage 1 awaiting user confirmation — re-run with --confirmed
+      </div>
+      <div class="kv-list">
+        <div class="kv">
+          <span class="kv-key">Worktree</span>
+          <span class="kv-val">.claude/worktrees/&lt;repo&gt;-42-slug</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">State File</span>
+          <span class="kv-val">&lt;worktree&gt;/.claude/workflow-state/&lt;branch&gt;.json</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">Pause Levels</span>
+          <span class="kv-val">strict · balanced (0b/2/4) · autonomous</span>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
+
+{id === 'execution' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>STAGE 2 · tiering + dev-log verifier</span>
+      <span class="badge teal">read-only verifier</span>
+    </div>
+    <div class="panel-body">
+      <div class="kv-list">
+        <div class="kv">
+          <span class="kv-key">≤ 20 lines, 1 file, no API diff</span>
+          <span class="kv-val">Dispatch Brake → in-place edit</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">Multi-file / cross-layer</span>
+          <span class="kv-val">fast → sonnet/max → opus/xhigh</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">Side-channel audit</span>
+          <span class="kv-val">dev-log.jsonl · canary + claim match</span>
+        </div>
+      </div>
+      <div class="badge-row">
+        <span class="badge ok">PASS · 200</span>
+        <span class="badge danger">FAIL: CODE · fix</span>
+        <span class="badge warn">FAIL: INFRA · retry 1× → ask</span>
+      </div>
+    </div>
+  </div>
+)}
+
+{id === 'review' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>STAGE 3 → 4 · verdict &amp; plan gate</span>
+      <span class="badge warn">REWORK_CAP = 2</span>
+    </div>
+    <div class="panel-body">
+      <div class="badge-row">
+        <span class="badge ok">REVIEW: PASS → 4</span>
+        <span class="badge warn">REVIEW: CONCERNS → PR</span>
+        <span class="badge danger">REVIEW: FAIL → 3→2</span>
+      </div>
+      <div class="kv-list">
+        <div class="kv">
+          <span class="kv-key">Plan Update Gate</span>
+          <span class="kv-val">plan_sha256 must change before 3→2</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">Absent Lens Contract</span>
+          <span class="kv-val">MISSING COVERAGE surfaced in report &amp; PR</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">STAGE 4 Publisher</span>
+          <span class="kv-val">git push -u · gh pr create --assignee @me</span>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
+
+{id === 'guardrails' && (
+  <div class="panel" role="img" aria-label={alt}>
+    <div class="panel-bar">
+      <span class="dots" aria-hidden="true"><span class="dot"></span><span class="dot"></span><span class="dot"></span></span>
+      <span>hooks/hooks.json · Token Budget Gate</span>
+      <span class="badge ok">auto-mounted</span>
+    </div>
+    <div class="panel-body">
+      <div class="kv-list">
+        <div class="kv">
+          <span class="kv-key">wf-guard-stage-check.sh</span>
+          <span class="kv-val">PreToolUse Agent · fail-closed</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">wf-guard-delegate-cwd.sh</span>
+          <span class="kv-val">Pre/Post MCP · fail-closed + audit</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">wf-guard-worktree-freeze.py</span>
+          <span class="kv-val">PreToolUse Edit|Write · fail-closed</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">guard-dangerous-bash.py</span>
+          <span class="kv-val">PreToolUse Bash · deny/ask fail-open</span>
+        </div>
+        <div class="kv">
+          <span class="kv-key">wf-dev-log.sh</span>
+          <span class="kv-val">PostToolUse + Failure · atomic JSONL</span>
+        </div>
+      </div>
+      <div>
+        <div class="meter" aria-hidden="true">
+          <span class="z-normal"></span>
+          <span class="z-cruise"></span>
+          <span class="z-limit"></span>
+        </div>
+        <div class="meter-labels">
+          <span>&lt; 40% Normal</span>
+          <span>40–60% Cruising</span>
+          <span>&gt; 60% Checkpoint WIP</span>
+        </div>
+      </div>
+    </div>
+  </div>
+)}
