@@ -44,6 +44,8 @@ const results = await pipeline(
 > ⚠️ **「快/便宜」是委派後端的內部等級，不是 Claude model 名**——`task.model` 帶的必須是 `sonnet`/`opus` 這類真實別名。計畫標「機械性」時對應 `model: 'sonnet'`，不要把「快/便宜」四個字直接傳進 `opts.model`。
 >
 > 邊界：**批與批之間的暫停由主指揮控制**，不可把多批塞進同一個 Workflow 連續跑完（那會跳過暫停點）。並行任務改檔時用 `isolation: 'worktree'` 避免互踩工作區。
+>
+> **Dev log 對照未接線**：本適用點的 verify 步驟不附 `DEV_LOG` / `SINCE`——`isolation: 'worktree'` 下 implementer 的 `Bash` 側錄落在隔離 worktree，路徑未經實測。verifier 會在報告註明「dev log 對照：未啟用」。需要對照時改走主檔的 `Task(...)` 路徑（附件見 [`delegation-and-parallel.md`](delegation-and-parallel.md)「STAGE 2 驗收的 model」）。
 
 ## 適用點 3：STAGE 3 多 angle 對抗式審查
 
@@ -51,7 +53,7 @@ const results = await pipeline(
 
 ### 1. Lens 派發判準矩陣（特徵驅動衛語句）
 
-**省略專門 Lens 的正當理由，不是「行數少」，而是「改動在物理上不具備產生該類缺陷的條件」。**
+**省略專門 Lens 的正當理由，不是「行數少」，而是「改動在物理上不具備產生該類缺陷的條件」，或「主對話處於巡航降載區依下方規則收斂」（兩者皆仍須由主審親自覆核兜底）。**
 
 | Lens | 派發條件（滿足任一即開獨立子 Agent） | 略過條件（滿足時免除獨立 Lens，由主審兜底） |
 |:---|:---|:---|
@@ -61,16 +63,20 @@ const results = await pipeline(
 | **`回歸風險`** | • 涉及核心緩衝區（`RingBuffer`、`mergedTimeline`）<br>• 涉及生命週期（observer、dispose、listener 註銷）<br>• 涉及全域狀態、公共 API 簽章更動 | • 獨立新檔案且無現有呼叫端<br>• 純局部無狀態 Helper/Extension<br>• 純樣式或純展示 UI 微調 |
 | **`測試覆蓋`** | • 新增業務邏輯、分支條件、演算法<br>• 重構核心路徑或修復特定 Bug | • 純文字/註解更新、純樣式微調<br>• 僅修改 workflow 規範文件或輔助腳本 |
 
-> ⚠️ **Context 警戒收斂**：若 `100k ≤ context ≤ 150k`（依 Token Budget Gate 警戒區間；`context > 150k` 則強制切 session），為防中斷，一律收斂為僅派發 `correctness` + `過度工程`，其餘維度改由主 Reviewer 親自速審。
+> ⚠️ **Context 巡航降載收斂**：若主對話處於**巡航降載區**（定義見 [`token-budget-gate.md`](token-budget-gate.md)；進入**超限區**則強制切 session），為防中斷與品質劣化，一律收斂為僅派發 `correctness` + `過度工程`，其餘維度改由主 Reviewer 親自速審。
 
 ### 2. 動態派發腳本範例
 
 ```js
 // 依據 diff 觸及檔案與特徵動態建構專門 lens
 // （各 diffTouches* 特徵布林值由 Agent 於 STAGE 3 檢驗 git diff 時，依據上方「Lens 派發判準矩陣」對照判定）
-// 若 context 處於 100k ~ 150k 警戒區間，收斂為空（只派發基線 2 個，其餘主審速審）
+// 若 context 已進入超限區（定義見 token-budget-gate.md），先執行超限區切 session 閉環，不派發審查 lens
+if (isInOverLimitZone) {
+  return // 走 token-budget-gate.md「超限區切 session 閉環」
+}
+// 若 context 處於巡航降載區（定義見 token-budget-gate.md），收斂為空（只派發基線 2 個，其餘主審速審）
 const activeSpecialLenses = []
-if (!isNearTokenBudgetLimit) {
+if (!isInCruisingZone) {
   if (diffTouchesNetworkOrAuthOrSerialization ||
       diffTouchesSensitiveDataMasking ||
       diffTouchesConditionalExports) {
@@ -86,7 +92,7 @@ if (!isNearTokenBudgetLimit) {
 }
 
 // 每個 lens 對齊 verifier 綁定（model: opus；effort 依 frontmatter 設定覆蓋 session）
-const findings = (await parallel([
+const results = await parallel([
   // 1. 核心基線：correctness 必開
   () => agent('以 correctness 視角審查 <branch> 的 diff，盡力挑出真實問題',
     {label: 'review:correctness', agentType: 'verifier', schema: FINDING_SCHEMA}),
@@ -99,14 +105,21 @@ const findings = (await parallel([
   // 3. 核心基線：過度工程（Ponytail）必開。verifier 子進程看不到 ponytail hook，判準必須明文內嵌。
   () => agent(`以「過度工程/可簡化」視角審查 <branch> 的 diff 對照已確認的 plan：挑出計畫沒要求卻新增的抽象（單一實作的 interface、單一產品的 factory、永不變的 config、留給未來的 scaffolding、可用既有 helper/stdlib 取代的自製輪子）。每條 finding 必附刪除方案（刪哪些行、刪後 diff 是否更小、既有測試是否仍過）。絕不把信任邊界輸入驗證、防資料遺失、security、a11y 列為可簡化項。`,
     {label: 'review:過度工程', agentType: 'verifier', schema: FINDING_SCHEMA}),
-])).filter(Boolean).flatMap(r => r.findings)
+])
+// null 不可濾掉：逾時/空白/null/無法解析的 lens 必須留下 MISSING COVERAGE 標記（契約見 delegation-and-parallel.md「缺席視角契約」）
+const lenses = ['correctness', ...activeSpecialLenses, '過度工程'] // 與上方陣列順序一致
+const ok = r => Array.isArray(r?.findings)
+// verifier 自報 `MISSING COVERAGE: <lens>: <原因>` 前綴的 finding 同樣算缺席：保留該 finding（lens 與原因），其餘 findings 照常收斂
+const selfMissing = r => r.findings.some(f => Object.values(f).some(v => typeof v === 'string' && /^MISSING COVERAGE[:：]/.test(v)))
+const missing = lenses.filter((_, i) => !ok(results[i]) || selfMissing(results[i]))
+const findings = results.filter(ok).flatMap(r => r.findings)
 
-// 回到主對話：reviewer 親自收斂 findings、去重、判定真偽 → 寫審查報告 → 暫停展示（不委派）
+// 回到主對話：reviewer 親自收斂 findings、去重、判定真偽；missing 非空（含自報 `MISSING COVERAGE:` 者）→ 報告頂部列缺席視角（lens 與原因） → 寫審查報告 → 暫停展示（不委派）
 ```
 
 > 不變式：審查報告由 reviewer（最強推論）親自產出，**不委派**。多 angle 只是提高召回率的輸入，不取代 reviewer 的最終判斷。退回 STAGE 2 的條件與層級不變。
 >
-> **主審兜底契約（Guard Clause Record）**：專門 Lens 未派發不等於放棄該維度。未派發專門 Lens 的維度，主 Reviewer 必須在審查報告中明載前置免除理由（如：無網路傳輸攻擊面、無跨組件共享狀態），親自覆核兜底，不得假裝該維度不存在。
+> **主審兜底契約（Guard Clause Record）**：專門 Lens 未派發不等於放棄該維度。未派發專門 Lens 的維度，主 Reviewer 必須在審查報告中明載前置免除理由（如：無網路傳輸攻擊面、無跨組件共享狀態，或處於巡航降載區依規收斂），並親自覆核兜底，不得假裝該維度不存在。
 >
 > 「過度工程/可簡化」lens 的 finding 屬獨立類別：僅「plan 未要求的新抽象」或「刪除即嚴格更小 diff 且測試仍過」兩種情況可列 Important 並觸發退回 STAGE 2；其餘列為非阻擋建議。與 correctness/security 衝突時後者勝出。（reviewer 收斂判準詳見 `reviewer.md`。）
 

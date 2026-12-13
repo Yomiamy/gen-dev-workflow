@@ -58,6 +58,13 @@ planner 在實作計畫中**應為每個任務標註複雜度等級**，若為�
 
 > 落地方式：`Task("verifier", ...)` 或 Workflow 的 `agent('驗收任務...', {agentType: 'verifier', ...})` 執行（見 `references/workflow-parallel.md` 適用點 2 的 verify 階段）。這是 STAGE 2 唯一會脫離「主對話 model」的環節。
 
+> **派發 verifier 必附 dev log 三件**（僅 Claude Code runtime：側錄 hook 只掛在 `.claude/settings.json`，`.agents/` 不鏡像；微任務原地驗收不適用）：
+> 1. implementer 的**完整回報**（原文照貼，不摘要）。
+> 2. `DEV_LOG=<worktree 絕對路徑>/.claude/workflow-state/dev-log.jsonl`。
+> 3. `SINCE=<UTC>`：主對話**每次**派發 implementer 前以 `date -u +%Y-%m-%dT%H:%M:%SZ` 記下（`FAIL: CODE` 重派時重記），verifier 只看此後的紀錄。
+>
+> subagent 在 linked worktree 內的 `Bash` 由 `.claude/hooks/wf-dev-log.sh`（`PostToolUse` + `PostToolUseFailure`）自動側錄；verifier 先以 canary 確認側錄在運作，再逐條核對 implementer「（自行執行）」的宣稱（規則見 `.claude/agents/verifier.md`「Dev log 對照」）。同批並行任務共用同一份 log：他任務在同一 worktree 跑過的相同指令也會被採計——同一棵樹的結果，屬可接受的已知行為。
+
 > **微任務驗收例外（派發煞車配套）**：命中派發煞車之微任務（單檔 ≤ 20 行且無公共 API 變更），由主進程在原地執行相關測試（如 `flutter test`），**不派發獨立 verifier subagent**，避免 5 行改動卻付出獨立 Opus 驗收的來回延遲；非微任務之一般實作任務仍嚴格維持上述 verifier 獨立驗收契約。
 
 #### 階層式驗收契約與狀態解析 (PASS / FAIL: CODE / FAIL: INFRA)
@@ -67,10 +74,29 @@ Verifier 報告**第一行必須頂格輸出狀態前綴**，一眼即知通過�
 | 狀態輸出 | 等同 HTTP | 狀態意義 (Meaning) | 觸發標準 (Trigger) | 主進程後續處理 (Downstream Action) |
 |---|---|---|---|---|
 | **`PASS`** | `200 OK` | **驗收確認通過** | 規格逐項滿足、無多餘抽象/相依、測試全數通過（基準 ≥606 tests 全綠）且靜態分析無新增警告/錯誤（吻合 7-info 基線）。 | 記錄任務完成，推進至下一個任務。 |
-| **`FAIL: CODE: <簡述>`** | `4xx Client Error` | **實作缺陷（代碼問題）** | 規格偏離、過度工程、測試失敗或靜態分析新增警告/錯誤；附帶具體反駁證據與重現步驟。 | 打回 Implementer，依反駁證據修復後重新提請驗收。 |
-| **`FAIL: INFRA: <簡述>`** | `5xx Server Error` | **環境故障（非代碼問題）** | 客觀環境異常、指令執行逾時、前置外部依賴未就緒等非程式代碼缺陷所致之阻礙。 | **同 tier 自動重試 1 次**；若重試後依然為 `FAIL: INFRA`，**立即暫停流程向人類開發者求助**，嚴禁擅自猜測通過或盲目打回實作端改代碼。 |
+| **`FAIL: CODE: <簡述>`** | `4xx Client Error` | **實作缺陷（代碼問題）** | 規格偏離、過度工程、測試失敗、靜態分析新增警告/錯誤，或 implementer 宣稱自行執行的指令與 dev log 側錄不符；附帶具體反駁證據與重現步驟。 | 打回 Implementer，依反駁證據修復後重新提請驗收。 |
+| **`FAIL: INFRA: <簡述>`** | `5xx Server Error` | **環境故障（非代碼問題）** | 客觀環境異常、指令執行逾時、前置外部依賴未就緒、dev log 側錄失效（附了 `DEV_LOG` 但 canary 查無紀錄）等非程式代碼缺陷所致之阻礙。 | **同 tier 自動重試 1 次**；若重試後依然為 `FAIL: INFRA`，**立即暫停流程向人類開發者求助**，嚴禁擅自猜測通過或盲目打回實作端改代碼。 |
 
 > **`FAIL: INFRA` 自動重試規範**：當 Verifier 回報 `FAIL: INFRA` 時，主調度進程不更換 model、不修改代碼，自動於同 tier 重新執行 1 次驗收任務以消除環境偶發抖動。若第二次仍回報 `FAIL: INFRA`，代表環境存在確定性外部障礙，必須暫停流程並向開發者展示受阻訊息，待人工介入排除後再行繼續。
+
+#### 缺席視角契約（MISSING COVERAGE）
+
+界線在**誰回報**：`FAIL: INFRA` 是 verifier 自己交回報告、說「環境擋住了」；`MISSING COVERAGE` 是該通道**根本沒有交回可用結果**。下表為唯一定義處，`verifier.md`、`reviewer.md`、`publisher.md`、`mcp-delegation-discipline.md`、`workflow-parallel.md` 只引用、不重述：
+
+| 情境 | 判定 | 自動重試 | 計入通過 |
+|:---|:---|:---:|:---:|
+| lens 回傳合法 schema，`findings` 為空 | 合法結果（查無問題） | — | 是 |
+| lens／verifier／`ask-gemini` **沒有可用回報**：逾時、空白、null、無法解析（含 verifier 報告首行不是三種狀態前綴），或 lens 自報 `MISSING COVERAGE: <lens>: <原因>` | **`MISSING COVERAGE`** | **否** | **否** |
+| verifier **有回報**，首行 `FAIL: INFRA`（環境受阻） | `FAIL: INFRA` | 同 tier 1 次 | 否 |
+| 某 lens 依特徵規則刻意未派發 | Guard Clause Record（主審兜底） | — | 依兜底結果 |
+
+路由（一律不自動重試、不自動退回 STAGE 2）：
+
+- **STAGE 3 審查 lens 缺席**：reviewer 把缺席 lens 與原因列在審查報告**頂部**，與 Guard Clause Record 分開；結論不得寫成「全部視角通過」。publisher 把同一段帶進 PR 草稿，使用者在 STAGE 4 暫停點（`strict`／`balanced`）決定補審或接受；`autonomous` 只保證寫進 PR 本文。
+- **STAGE 2 驗收 verifier 缺席**：該任務不得寫入 `completed_tasks`，立即停下向使用者回報，不論 `pause_level`（同重試耗盡時的「停止並回報」）——驗收是 STAGE 2 唯一的閘門，缺席等於沒有閘門。
+- **STAGE 2 implementer 的 `ask-gemini` 委派缺席**：implementer 在回報中標記 `MISSING COVERAGE: ask-gemini: <原因>`，不重派 MCP；先以 `git status`／`git log` 實查工作樹，再走既有 Fallback 自行完成。下游仍有 verifier 驗收，所以這裡降級而不停下。
+- **STAGE 4 publisher 的 `ask-gemini` 草稿委派缺席**：標記後不重派，退回既有 Fallback 以 `gen-pr` 自產草稿；草稿照常經 STAGE 4 暫停點給使用者確認。
+- **與「基礎設施錯誤」的界線**：派發**回傳了明確錯誤**（`400` 參數／thinking 不支援、`429`、`5xx`、連線中斷）→ 走下方退回路徑的基礎設施錯誤分支；**沒有錯誤、也沒有可用結果** → `MISSING COVERAGE`。逾時不在基礎設施錯誤清單內。
 
 ### STAGE 2 派發煞車 (Dispatch Brake) 與不委派硬規則
 
@@ -85,7 +111,7 @@ Verifier 報告**第一行必須頂格輸出狀態前綴**，一眼即知通過�
    - **動機**：啟動子 Agent 需複製 context、初始化工具鏈與進程 IPC，耗時 30–60 秒與數萬 token。微任務原地完成可消滅神經質派發與不必要的調度延遲。
 2. **commit message 生成**（實作 model 依 diff 直生）。
 3. **STAGE 3 審查報告**（reviewer 親自判斷，不可委派。註：可選的「多 angle 對抗式審查」用 Claude Workflow 的 verifier 平行找 bug 作為輸入，reviewer 仍親自收斂判斷並產出報告，兩者不衝突——見 `references/workflow-parallel.md` 適用點 3）。
-4. **對外動作一律自己執行**：`gh pr create`、`git push` 不委派子進程動手，且須先通過對應暫停點
+4. **對外動作不委派 MCP 子進程**：`gh pr create` 由 `publisher`、`git push` 由當下負責的 agent（STAGE 4 的 `publisher`、STAGE 5 的 `responder`）親自執行，都不交給 `gemini-mcp-tool`。STAGE 4 須先通過 PR 草稿暫停點；STAGE 5 以使用者手動觸發該 stage 為授權。Issue 一律由 `brancher` 建立、PR 一律由 `publisher` 建立，任何模式皆同（見 `SKILL.md`「Issue／PR 指派與 Project 狀態」）
 
 ---
 
@@ -121,8 +147,9 @@ Verifier 報告**第一行必須頂格輸出狀態前綴**，一眼即知通過�
 |---|---|
 | 全部並行單元成功（全數 `PASS`） | 唯有所有單元皆獲 Verifier 判定為 `PASS`，才寫入 `completed_tasks` 並收斂所有結果 → 統一在暫停點展示 → 問使用者確認 |
 | 部分回傳 `FAIL: CODE` 或 `FAIL: INFRA` | 凡非 `PASS` 者嚴禁計入 `completed_tasks`；`FAIL: CODE` 進入修復迴圈，`FAIL: INFRA` 依規範同 tier 重試 1 次（重試仍未定則暫停求助） |
+| 部分單元**沒有交回可用結果**（逾時、空白、null、無法解析） | 標記 `MISSING COVERAGE`：不計 `PASS`、不寫入 `completed_tasks`、**不自動重試、不自動退回**，交由使用者決定（路由見上方「缺席視角契約」）；與 `FAIL: INFRA` 的「同 tier 重試 1 次」不同 |
 | 部分失敗，且有其他單元**依賴失敗單元的產出** | 立即短路：停止依賴鏈下游，已完成的保留，回報使用者「X 失敗，已暫停依賴它的 Y、Z」 |
-| context 在並行中途超標 | 等當前所有並行單元跑完（不切在半途）→ 才執行 Token Gate 的切 session 閉環 |
+| context 在並行中途進入**超限區** | 等當前所有並行單元跑完（不切在半途）→ 才執行 [`token-budget-gate.md`](token-budget-gate.md) 的超限區切 session 閉環 |
 
 ### 退回路徑（失敗 retry 迴圈）
 
@@ -132,6 +159,7 @@ Verifier 報告**第一行必須頂格輸出狀態前綴**，一眼即知通過�
 ```text
 失敗單元 → 分析原因
   ├─ 驗收環境異常 (FAIL: INFRA)  → 同 tier 自動重試 1 次；若仍未定則暫停向使用者求助
+  ├─ 沒有可用回報 (MISSING COVERAGE) → 不重試、不計失敗次數，依「缺席視角契約」路由
   ├─ 基礎設施錯誤  → **不計入失敗次數**（見下方「為什麼要分類」）
   │                   400 參數/thinking 不支援 → 先確認環境 thinking 設定，非原樣重派
   │                   429 / 5xx / 連線中斷 → 同 tier 重派 1 次，再依重派結果分流：
@@ -154,4 +182,4 @@ Verifier 報告**第一行必須頂格輸出狀態前綴**，一眼即知通過�
 >
 > 清單刻意維持極小，**只列實際觀測到或判斷無歧義的**：`400` 參數/thinking 不支援、`429` 限流、`5xx`、連線中斷。**不要**擴寫成一份投機的暫時性錯誤分類學——字串比對錯誤訊息終究會誤判，而誤判的代價（多一次同 tier 重試）必須小於它要解決的問題。
 
-**與 STAGE 3 退回的關係：** STAGE 2 內部失敗在 STAGE 2 內 retry；STAGE 3 審查不通過才退回 STAGE 2 整體重做。兩者是不同層級的迴圈，不可混用。
+**與 STAGE 3 退回的關係：** STAGE 2 內部失敗在 STAGE 2 內 retry；STAGE 3 審查不通過才退回 STAGE 2 整體重做。兩者是不同層級的迴圈，不可混用。STAGE 3 退回有次數上限：前 2 次不額外加停（仍照 `pause_level` 的 `stage-done 3` 規則，strict 下需 `--confirmed`），第 3 次起任何 `pause_level` 都停下由使用者決定（sequence 由腳本強制、jump 為軟約束，見 [`../SKILL.md`](../SKILL.md)「暫停粒度」）。具實作計畫（`state.plan` 非空）之流程退回前須先更新計畫檔，由 `wf-state.sh` 以內容雜湊強制把關（`--confirmed` 不可繞過，見 [`state-machine.md`](state-machine.md)）。

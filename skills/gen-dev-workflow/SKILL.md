@@ -71,11 +71,15 @@ description: |
     │  → 呼叫 planner agent（依據已確認的功能規格）    │
     │  → 產出 docs/plans/YYYY-MM-DD-<feature>.md      │
     │    （How：資料結構、檔案異動、任務拆分）          │
+    │  → wf-state.sh set <檔> plan=<路徑>             │
     │  → 呼叫 plan-verifier agent（獨立 Opus）         │
     │     • 初審不計入修正次數；若 REVISE，退回 planner 修正   │
     │       並重新初審（最多 2 次修正；第 2 次修正後的複審仍為 │
     │       REVISE 時停止自動推進，交由使用者決策）           │
     │     • READY  → 展示計畫與初審摘要                        │
+    │     • 暫停確認前（READY 或使用者決定照用）：planner      │
+    │       若改寫至新檔，重跑 set plan=<最終路徑>             │
+    │       （STAGE 1 搬運與 STAGE 3 快照皆依此）              │
     │  ⏸ 暫停：展示實作計畫，等使用者確認              │
     └──────────────────────┬──────────────────────────┘
                            │ 使用者確認
@@ -89,7 +93,8 @@ description: |
     │    （prefix/slug 規則沿用 gen-dev-worktree）    │
     │  ⏸ 暫停：展示 Issue 標題/內容 + 分支/worktree 名稱│
     │          等使用者確認或修改                       │
-    │  → 委派執行 gh issue create                     │
+    │  → brancher 建立 Issue（含指派與 Project 狀態， │
+    │    見下方「Issue／PR 指派與 Project 狀態」）     │
     │  → brancher 依 gen-dev-worktree 規則建立       │
     │    worktree + branch，主對話 cd                  │
     │    進新 worktree 繼續後續所有 stage               │
@@ -112,6 +117,7 @@ description: |
     │  → 委派實作任務，verifier 兩階段階層式驗收     │
     │     （首行 PASS / FAIL: CODE / FAIL: INFRA；  │
     │      見 references/delegation-and-parallel.md） │
+    │（派發附回報＋DEV_LOG＋SINCE，對照 dev log 側錄）│
     │  🪶 Ponytail：派發模板必附〈規則塊〉，驗收把  │
     │     計畫外抽象/依賴/防禦分支當品質不佳退回    │
     │     （規則塊全文見 .claude/agents/implementer.md）│
@@ -130,12 +136,25 @@ description: |
     │  🪶 Ponytail：第五 lens「過度工程/可簡化」找    │
     │     計畫外抽象；僅 plan 外加料 / 刪即更小 diff  │
     │     兩種情況阻擋退回，與安全衝突時安全勝出      │
-    │  ⏸ 暫停：展示審查報告，問「確認繼續嗎？」         │
-    │  ┌─ 使用者確認（通過）                      ─┐   │
-    │  └─ 不通過 / 使用者要求修正                   │   │
-    │       → 退回 STAGE 2 修正 → 再回 STAGE 3 ───┘   │
+    │  → 依報告首行 REVIEW: PASS|CONCERNS|FAIL 寫入   │
+    │    wf-state.sh set <檔> review_verdict=<V>      │
+    │    （CONCERNS 同一次 set 帶 review_concerns）   │
+    │    → stage-done 3                               │
+    │  ⏸ 暫停：展示審查報告＋歷次退回理由，           │
+    │     問「確認繼續嗎？」                          │
+    │     （stage-done 已標等待確認時，下列 advance   │
+    │     皆須加 --confirmed）                        │
+    │  ┌─ PASS / CONCERNS → advance 4            ─┐   │
+    │  └─ FAIL / 使用者要求修正                   │   │
+    │      → 有 plan 先修訂 docs/plans/（或換指   │   │
+    │        已修訂新檔並 set plan=<路徑>），     │   │
+    │        再 advance 2 --reason                │   │
+    │      → 再回 STAGE 3（清空裁決、重算雜湊）───┘   │
+    │  ⏸ 第 3 次起退回必停問人（任何 pause_level）：  │
+    │     展示歷次退回理由，使用者擇一：再修（帶      │
+    │     --confirmed）／改判 CONCERNS 留案發布／放棄 │
     └──────────────────────┬──────────────────────────┘
-                           │ 使用者確認通過
+                           │ 裁決 PASS／CONCERNS（且使用者確認）
                            ▼
     ┌─────────────────────────────────────────────────┐
     │  STAGE 4：發布                                    │
@@ -148,6 +167,8 @@ description: |
                            │ 使用者確認
                            ▼
                       PR 建立完成 ✦
+                      （由 publisher 建立，含指派與 Project 狀態，
+                       見下方「Issue／PR 指派與 Project 狀態」）
                       🔴 環境清理：透過 Bash 與 `jq` 將
                       `.claude/settings.local.json` 中的
                       `"alwaysThinkingEnabled": true` 移除，避免殘留。
@@ -194,6 +215,24 @@ description: |
 
 ---
 
+## Issue／PR 指派與 Project 狀態
+
+**誰建立**：不論哪種模式（sequence／jump／quick／batch），Issue 一律由 `brancher` agent 建立，PR 一律由 `publisher` agent 建立。主對話不自己跑 `gh issue create` / `gh pr create`。下列規則由這兩個 agent 在建立當下執行（`.claude/agents/brancher.md`、`.claude/agents/publisher.md` 會引用本節）；agent 返回之後才要做的補設（使用者選定 Project、或補上 scope 後重跑）一律由主對話執行。
+
+建立當下就要完成兩件事：
+
+1. **Assignees 指定為自己**：`gh issue create` / `gh pr create` 直接帶 `--assignee @me`，建立後再跑一次 `gh issue edit <N> --add-assignee @me`（PR 用 `gh pr edit`）。重複指派無副作用，確保不靠委派 prompt 或其他 skill 的指令有沒有帶到旗標。
+2. **Project Status 切到 `In Progress`**（Issue 與 PR 各做一次）：
+   1. **先確認 scope**：`gh auth status --active --hostname github.com --json hosts --jq '.hosts[][] | {state, error, scopes}'`（檢查失敗時指令仍 exit 0，必須看 `state`）。`state` 不是 `success` → 判為「scope 檢查失敗」，照 `error` 回報；`state` 為 `success` 時，`scopes` 以逗號切分並逐項去除前後空白後（實際輸出是 `gist, read:org, repo` 這種逗號加空格格式）須有一項**完全等於** `project`（`read:project` 只能讀、不算），`scopes` 為 null 或不含 `project` → 判為「缺 scope」。兩種都直接走下方「失敗不阻擋流程」。🔴 不可跳過——缺 scope 時 `gh issue view --json projectItems` **不會報錯，而是安靜回傳空陣列**，會被誤判成「不在任何 Project」。
+   2. 查所在 Project：`gh issue view <N> --json projectItems`（PR 用 `gh pr view`），取得 Project 標題；再用 `gh project list --owner <owner> --limit 200 --format json` 對出 number（預設只回 30 筆，不加 `--limit` 會漏）（`<owner>` 用 repo owner）。
+   3. 不在任何 Project → 不詢問、不猜，在回報註明「Project 未設定」後繼續。主對話不為此另開暫停，而是在下一個既有暫停點或流程結尾一併告知使用者（任何 `pause_level` 皆同，不增加暫停）；使用者指定 Project（owner + number）後，**4～5 步由主對話自己執行**。
+   4. 取 ID：`gh project item-add <number> --owner <owner> --url <issue/PR URL> --format json --jq .id` 得 item ID（已在 Project 內也會回傳既有 item，可安全重跑）；`gh project view <number> --owner <owner> --format json --jq .id` 得 project ID；`gh project field-list <number> --owner <owner> --format json` 得 `Status` 欄位 ID 與 `In Progress` 選項 ID。
+   5. 設定：`gh project item-edit --project-id <project-id> --id <item-id> --field-id <status-field-id> --single-select-option-id <in-progress-option-id>`。
+
+**失敗不阻擋流程**：缺 `project` scope 或任何 Project 指令失敗時，照常完成 Issue／PR 建立與指派，在回報中照實註明狀態未設定與失敗原因（缺 scope、scope 檢查失敗即 `state` 非 `success`、Project 沒有 `Status` 欄位或無 `In Progress` 選項等，不要一律歸為缺 scope），不要因此中止。只有確定是缺 scope 時，才由主對話告知使用者執行 `! gh auth refresh -s project` 後再補設；其他原因照錯誤訊息回報即可。若 token 來自 `GH_TOKEN`／`GITHUB_TOKEN` 等 `_TOKEN` 結尾的環境變數，`gh auth refresh` 會直接拒絕，且 `! unset` 動不到 Claude Code 主程序的環境變數；classic PAT 可替該 token 補上 `project` scope，否則在不帶該變數的情況下重啟 Claude Code 後再 `gh auth refresh -s project`。fine-grained PAT 沒有 OAuth scope，第 1 步一律判為缺 scope（補 Projects 權限也過不了），同樣只註明原因、不阻擋。
+
+---
+
 ## 暫停點規則
 
 > **STAGE 0·grill 不是暫停點。** 盤問本身就是對話往返（結束時的理解確認亦同），不需要 `stage-done` 棘輪，
@@ -206,13 +245,13 @@ description: |
 | 實作計畫完成後 | 展示實作計畫（任務清單、檔案異動）與 plan-verifier 初審摘要，問「確認開始實作嗎？」 | 使用者確認 |
 | Issue + 分支建立前 | 展示 Issue 標題、描述內容、分支名稱，問「確認建立嗎？」 | 使用者確認或修改後確認 |
 | 每個實作任務完成後 | 展示變更檔案清單 + 測試結果，問「確認繼續下一個任務嗎？」 | 使用者確認 |
-| 審查報告完成後 | 展示完整審查報告，問「確認繼續發布嗎？或需要修正？」 | 使用者確認 → STAGE 4，或退回 STAGE 2 |
+| 審查報告完成後 | 展示完整審查報告（含首行裁決；`rework_history` 非空時一併列出歷次退回的 `at` + `reason`），問「確認繼續發布嗎？或需要修正？」 | `PASS`／`CONCERNS` 且使用者確認 → STAGE 4；`FAIL` 或要求修正 → 有 `state.plan` 時先修訂計畫檔（或新建已修訂的新檔並 `set plan=<新路徑>`），再 `advance 2 --reason` 退回 STAGE 2 |
 | 遇到模糊需求 | 問最小必要問題（≤ 2 個），不要問多 | 使用者回答後自動繼續 |
 | PR 草稿完成後 | 展示草稿，問「確認發布嗎？」 | 使用者確認 |
 
-**不應該暫停的情況：** 分支建立、任務間自動切換、STAGE 0b plan-verifier 初審打回（REVISE）自動重修（最多 2 次；第 2 次仍為 REVISE 則停止並等待使用者決策，不再自動處理）、STAGE 2 內部失敗 retry、STAGE 3 審查失敗退回 STAGE 2、測試執行、並行單元間的協調。這些全部自動處理（失敗 retry 與退回路徑見 [`references/delegation-and-parallel.md`](references/delegation-and-parallel.md)）。
+**不應該暫停的情況：** 分支建立、任務間自動切換、STAGE 0b plan-verifier 初審打回（REVISE）自動重修（最多 2 次；第 2 次仍為 REVISE 則停止並等待使用者決策，不再自動處理）、STAGE 2 內部失敗 retry、STAGE 3 審查失敗退回 STAGE 2（**前 2 次不額外加停**，仍照 `pause_level` 的 `stage-done 3` 規則；第 3 次起任何 `pause_level` 都停，見下方暫停粒度）、測試執行、並行單元間的協調。這些全部自動處理（失敗 retry 與退回路徑見 [`references/delegation-and-parallel.md`](references/delegation-and-parallel.md)）。
 
-**主動中斷（非暫停）：** context > 150k 時依 Token Budget Gate 主動保存並切 session，這**不是暫停點，是保護性中斷**——續接時不問「繼續還是開新流程」，直接接回原 stage（見 [`references/token-budget-gate.md`](references/token-budget-gate.md)）。
+**主動中斷（非暫停）：** context 進入**超限區**時依 Token Budget Gate 主動保存並切 session，這**不是暫停點，是保護性中斷**——續接時不問「繼續還是開新流程」，直接接回原 stage（見 [`references/token-budget-gate.md`](references/token-budget-gate.md)）。
 
 **暫停點的程式強制（棘輪）：** 每個暫停點對應一次 `wf-state.sh stage-done`（或 STAGE 2 的 `task-done`），把 state 標為等待確認；使用者確認後才跑 `advance <next> --confirmed`（或任務間的 `confirm`）推進。未確認就 `advance` 會被腳本直接拒絕——**暫停點不靠本文件的自律，靠腳本擋**。
 
@@ -226,7 +265,9 @@ description: |
 |:---|:---|:---|:---|
 | `strict`（預設） | 全停（上表七項） | **每個任務都停** | 不熟的功能、要盯著看 |
 | `balanced` | 只停 `0b` 計畫確認 / `2` 實作整體完成 / `4` PR 發布前 | **不停** | 計畫已看過，想一路跑到 PR |
-| `autonomous` | 全不停 | 不停 | 批次佇列、純機械性改動 |
+| `autonomous` | 全不停（例外見下） | 不停 | 批次佇列、純機械性改動 |
+
+> **唯一跨 level 的例外：STAGE 3 第 3 次起的退回。** `rework_history` 已有 2 筆時，`advance <檔> 2` 未帶 `--confirmed` 會被腳本拒絕——不看 `pause_level`，`balanced`／`autonomous` 也停。此上限在 sequence 由腳本完整強制；jump 下是軟約束（可被繞過，見 state-machine.md），主對話仍須照此停下。拒絕訊息列出歷次 `at` + `reason`，原樣展示給使用者，由使用者決定：再修（有 `state.plan` 時須先更新計畫檔，確認後帶 `--confirmed` 重跑）、改判 `CONCERNS` 並寫入 `review_concerns` 後推進 STAGE 4，或放棄。沒有其他覆寫旗標；`FAIL` 推進 STAGE 4 與計畫未更新皆不能靠 `--confirmed` 覆寫。
 
 **等價的自然語言**（使用者不打選項時，下列說法一律解析為對應 level）：
 
@@ -252,7 +293,7 @@ description: |
 
 - **狀態機與 Session 續接機制**：[`references/state-machine.md`](references/state-machine.md)（涵蓋 `wf-state.sh` 的呼叫時機、狀態推進法則）
 - **MCP 委派紀律**：[`references/mcp-delegation-discipline.md`](references/mcp-delegation-discipline.md)（涵蓋使用 `gemini-mcp-tool` 的三條硬性紀律）
-- **Token 預算與強制交接機制**：[`references/token-budget-gate.md`](references/token-budget-gate.md)（涵蓋大於 150k 時強制打 WIP commit 並切換 session 的閉環處理）
+- **Token 預算與強制交接機制**：[`references/token-budget-gate.md`](references/token-budget-gate.md)（涵蓋三段主動巡航區間，以及進入超限區時強制打 WIP commit 並切換 session 的閉環處理）
 - **Worktree 與分支建立（STAGE 1）**：[`references/branch-worktree-rules.md`](references/branch-worktree-rules.md)（涵蓋跨目錄搬移規劃文件與驗證步驟）
 - **Model 選擇與並行委派契約**：[`references/delegation-and-parallel.md`](references/delegation-and-parallel.md)（涵蓋 `xhigh` 風險、同 tier 失敗重試與升級策略）
 - **使用 Claude Workflow 加速（STAGE 0a, 2, 3）**：[`references/workflow-parallel.md`](references/workflow-parallel.md)

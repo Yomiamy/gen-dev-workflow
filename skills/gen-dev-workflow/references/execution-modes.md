@@ -24,11 +24,12 @@ quick <描述或 #issue>
   ▼
 ③ Task("reviewer", "快掃 <branch> diff，單 lens：correctness")
    - 保住「不讓實作模型自審」原則（reviewer frontmatter 綁定 `model: opus` 最強推論，確保獨立交叉審查強度）；發現問題 → 主對話修正後重掃
+   - reviewer 首行 `REVIEW: CONCERNS` → `wf-state.sh set <檔> review_verdict=CONCERNS review_concerns="<未結案項>"`（publisher 會帶進 PR）；之後重掃結論改變時以同法覆寫（`PASS` 時同次帶 `review_concerns=null`），避免舊未結案項殘留——quick 不經 `advance 3`，裁決不會自動清空
    - quick 模式無 verifier 兩階段驗收，這是唯一的品質關卡
   ▼
-④ 呼叫 gen-commit skill 執行 commit → 用 gen-pr skill 產 PR 草稿
+④ 呼叫 gen-commit skill 執行 commit → Task("publisher", "用 gen-pr skill 產 PR 描述，發布 <branch-name>；工作目錄：<repo 絕對路徑>") 產 PR 草稿
   ▼
-⏸ 唯一暫停點：展示 PR 草稿 → 使用者確認 → 發布，流程結束
+⏸ 唯一暫停點：展示 PR 草稿 → 使用者確認 → publisher 發布（含指派與 Project 狀態），流程結束
 ```
 
 **規則：**
@@ -43,7 +44,7 @@ quick <描述或 #issue>
   接著照 STAGE 1 的規則從 `origin/main` 建新的 worktree + branch，在新工作區取回變更（`git cherry-pick` 該 WIP commit，或 `git stash pop`），並刪掉 quick 的 state 檔。
 
   **為什麼不做「就地升級」**：quick 直接在原 repo checkout 該分支，所以升級時分支既存在又被佔用——`git worktree add -b <branch>` 報 `already exists`、`git worktree add <path> <branch>` 報 `already used by worktree`，**兩種寫法都 fatal**（2026-08-25 實測）。而且 `git worktree add` 不搬未 commit／staged／untracked 的變更。更根本的是，觸發升級的理由通常是「發現需要設計判斷」，而就地升級會落在 STAGE 2，等於**跳過 0a/0b**，在沒有 spec/plan 的情況下做一件已知需要計畫的事。收工重來反而走完整規劃。
-- Token Budget Gate 照常適用（`> 150k` 切 session 規則不變；`100k ≤ context ≤ 150k` 的強制 MCP 委派不適用於 Quick 的直接實作步驟，Quick 模式本來就不委派 implementer）。
+- Token Budget Gate 照常適用（見 [`token-budget-gate.md`](token-budget-gate.md)：**超限區**切 session 規則不變；**巡航降載區**的強制 MCP 委派不適用於 Quick 的直接實作步驟，Quick 模式本來就不委派 implementer）。
 - ⚠️ **`quick` + `balanced` 無作用**：quick 不拆任務（無 task 迴圈可關）、stage 是自由標籤（不匹配 `0b`/`2`/`4`），腳本會明示短路回 `strict`（`scripts/wf-state.sh` 的 `should_pause()`）。只有 `autonomous` 對 quick 有實效——關掉它唯一的 PR 暫停點。使用者若對 quick 指定 `balanced`，**直接告知無差別**，不要假裝有效果。
 
 ---
@@ -102,7 +103,7 @@ batch-next 回傳 DONE → 輸出總結（各項 status / PR 連結），刪除�
 - **批次檔永遠留在原 repo** 的 `.claude/workflow-state/`，不隨 worktree 移動——它是跨 workflow 的，不屬於任何單一 branch。
 - **`cd` 紀律**：每項跑完必須 `cd` 回原 repo 再收尾，否則下一項的 `batch-next` 會在錯誤的工作目錄找不到批次檔。
 - **建議搭配 `--pause-level balanced`**：批次的意義是減少打斷，每項若還停五次就失去意義。但**不建議 `autonomous`**——那會讓三個 PR 都不經過目就發出去。
-- **失敗處理**：某項失敗（STAGE 3 審查連續退回、tier 升級後仍失敗）→ `batch-fail --note "<原因>"`，游標照常前進到下一項。**一項失敗不中止整個批次**——各項獨立，沒有理由讓後面的陪葬。最終總結會列出失敗項讓使用者決定要不要重跑。
+- **失敗處理**：某項失敗（STAGE 3 退回達上限後使用者選擇放棄、tier 升級後仍失敗）→ `batch-fail --note "<原因>"`，游標照常前進到下一項。**一項失敗不中止整個批次**——各項獨立，沒有理由讓後面的陪葬。最終總結會列出失敗項讓使用者決定要不要重跑。
 - **中止**：使用者說「停止批次」→ `batch-abort`。只刪批次檔，**已建立的 branch / PR / worktree 一律保留**（沿用「branch 永不自動刪除」的既有紀律）。
 - **`batch-next` 回傳 DONE 後**才刪批次檔，並輸出總結表（項目 / status / PR 連結 / 失敗原因）。
 
